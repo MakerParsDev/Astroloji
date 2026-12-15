@@ -125,9 +125,10 @@ configurations.configureEach {
 android {
     namespace = "com.parsfilo.astrology"
     compileSdk {
-        version = release(37) {
-            minorApiLevel = 1
-        }
+        version =
+            release(37) {
+                minorApiLevel = 1
+            }
     }
 
     signingConfigs {
