@@ -116,7 +116,11 @@ val screenshotRuntimeExcludedGroups =
         "com.google.firebase",
     )
 
+val kotlinMetadataVersion = libs.versions.kotlin.get()
 configurations.configureEach {
+    // Hilt 2.61 still resolves an older metadata reader for Kotlin 2.5 classes.
+    // Align the existing reader dependency; do not add it to the app runtime.
+    resolutionStrategy.force("org.jetbrains.kotlin:kotlin-metadata-jvm:$kotlinMetadataVersion")
     if (name.contains("ScreenshotTest", ignoreCase = true)) {
         screenshotRuntimeExcludedGroups.forEach { group -> exclude(group = group) }
     }
