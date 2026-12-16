@@ -999,19 +999,126 @@ const DAILY_SHORT_FORMAT: Record<Language, (name: string, opening: string, focus
 };
 
 const DAILY_FULL_FORMAT: Record<Language, (name: string, focus: string) => string> = {
-  tr: (name, focus) =>
-    `${name} için günün ana teması ${focus}. Önceliğini görünür hale getir, gereksiz yükü azalt ve gün sonunda neyin gerçekten ilerlediğini kısa bir notla değerlendir.`,
-  en: (name, focus) =>
-    `For ${name}, the central theme is ${focus}. Make the priority visible, reduce unnecessary load, and note what genuinely moved forward by the end of the day.`,
-  es: (name, focus) =>
-    `Para ${name}, el tema central es ${focus}. Haz visible tu prioridad, reduce la carga innecesaria y anota al final del día qué avanzó realmente.`,
-  pt: (name, focus) =>
-    `Para ${name}, o tema central é ${focus}. Torne sua prioridade visível, reduza a carga desnecessária e anote no fim do dia o que realmente avançou.`,
-  de: (name, focus) =>
-    `Für ${name} lautet das zentrale Thema des Tages ${focus}. Machen Sie Ihre Priorität sichtbar, reduzieren Sie unnötigen Ballast und halten Sie am Ende des Tages kurz fest, was wirklich vorangekommen ist.`,
-  fr: (name, focus) =>
-    `Pour ${name}, le thème central de la journée est ${focus}. Rendez votre priorité visible, allégez la charge inutile et notez en fin de journée ce qui a réellement avancé.`
+  tr: (name, focus) => `${name} için günün ana teması ${focus}.`,
+  en: (name, focus) => `For ${name}, the central theme is ${focus}.`,
+  es: (name, focus) => `Para ${name}, el tema central es ${focus}.`,
+  pt: (name, focus) => `Para ${name}, o tema central é ${focus}.`,
+  de: (name, focus) => `Für ${name} lautet das zentrale Thema des Tages ${focus}.`,
+  fr: (name, focus) => `Pour ${name}, le thème central de la journée est ${focus}.`
 };
+
+const DAILY_FULL_ACTIONS: Record<Language, readonly string[]> = {
+  tr: [
+    "Öncelikli işini küçük adımlara böl ve ilk adımı tamamla.",
+    "Karar vermeden önce iki seçeneğin artılarını ve eksilerini karşılaştır.",
+    "Dikkatini dağıtan bir alışkanlığı fark et ve bugün ona sınır koy.",
+    "Uzun zamandır ertelediğin basit bir işi bitirmek için kısa bir zaman ayır.",
+    "Bir konuşmada önce karşı tarafı dinle, sonra ihtiyacını açıkça ifade et.",
+    "Planında esneklik bırak ve beklenmedik değişikliklere sakin yaklaş.",
+    "Gücünü birden fazla işe dağıtmak yerine anlamlı bir hedef seç."
+  ],
+  en: [
+    "Break your priority into smaller steps and complete the first one.",
+    "Compare the benefits and drawbacks of two options before deciding.",
+    "Notice one distracting habit and set a boundary around it today.",
+    "Set aside a short block of time for a simple task you have postponed.",
+    "Listen first in a conversation, then express your needs clearly.",
+    "Leave room in your plans and respond calmly to unexpected changes.",
+    "Choose one meaningful goal rather than spreading your effort across several tasks."
+  ],
+  es: [
+    "Divide tu prioridad en pasos pequeños y completa el primero.",
+    "Compara las ventajas y desventajas de dos opciones antes de decidir.",
+    "Identifica un hábito que te distraiga y ponle un límite hoy.",
+    "Reserva un momento para terminar una tarea sencilla que has pospuesto.",
+    "Escucha primero en una conversación y luego expresa tus necesidades con claridad.",
+    "Deja margen en tus planes y responde con calma a los cambios inesperados.",
+    "Elige un objetivo significativo en vez de repartir tu esfuerzo entre varias tareas."
+  ],
+  pt: [
+    "Divida sua prioridade em etapas menores e conclua a primeira.",
+    "Compare as vantagens e desvantagens de duas opções antes de decidir.",
+    "Perceba um hábito que tira sua atenção e estabeleça um limite hoje.",
+    "Reserve um momento para concluir uma tarefa simples que você adiou.",
+    "Escute primeiro em uma conversa e depois expresse suas necessidades com clareza.",
+    "Deixe espaço nos seus planos e responda com calma a mudanças inesperadas.",
+    "Escolha um objetivo significativo em vez de dividir seu esforço entre várias tarefas."
+  ],
+  de: [
+    "Teilen Sie Ihre wichtigste Aufgabe in kleinere Schritte auf und erledigen Sie den ersten.",
+    "Vergleichen Sie die Vor- und Nachteile zweier Möglichkeiten, bevor Sie entscheiden.",
+    "Erkennen Sie eine ablenkende Gewohnheit und setzen Sie ihr heute Grenzen.",
+    "Nehmen Sie sich kurz Zeit für eine einfache Aufgabe, die Sie aufgeschoben haben.",
+    "Hören Sie in einem Gespräch zuerst zu und äußern Sie dann klar Ihre Bedürfnisse.",
+    "Lassen Sie Spielraum in Ihren Plänen und reagieren Sie gelassen auf unerwartete Änderungen.",
+    "Wählen Sie ein sinnvolles Ziel, statt Ihre Kraft auf mehrere Aufgaben zu verteilen."
+  ],
+  fr: [
+    "Divisez votre priorité en petites étapes et terminez la première.",
+    "Comparez les avantages et les inconvénients de deux possibilités avant de décider.",
+    "Repérez une habitude qui vous distrait et fixez-lui une limite aujourd’hui.",
+    "Réservez un court moment à une tâche simple que vous avez repoussée.",
+    "Dans une conversation, écoutez d’abord, puis exprimez clairement vos besoins.",
+    "Gardez de la souplesse dans vos projets et réagissez calmement aux imprévus.",
+    "Choisissez un objectif qui compte plutôt que de disperser vos efforts."
+  ]
+};
+
+const DAILY_FULL_REFLECTIONS: Record<Language, readonly string[]> = {
+  tr: [
+    "Akşam, neyin işe yaradığını ve neyi değiştirmek istediğini düşün.",
+    "Sonucu değerlendirirken kendine karşı adil ol; küçük ilerlemeyi de önemse.",
+    "Gün sonunda yarın için gerçekçi bir öncelik belirle.",
+    "Bir sonraki adımı seçmeden önce gün içindeki deneyiminden ne öğrendiğini not et.",
+    "Mükemmel bir sonuç aramak yerine sürdürebileceğin bir ritim oluşturmaya çalış."
+  ],
+  en: [
+    "In the evening, reflect on what worked and what you would change.",
+    "Be fair to yourself when reviewing the outcome; small progress matters too.",
+    "At the end of the day, identify a realistic priority for tomorrow.",
+    "Note what you learned from today's experience before choosing your next step.",
+    "Aim for a rhythm you can sustain rather than a perfect result."
+  ],
+  es: [
+    "Al final del día, reflexiona sobre lo que funcionó y lo que cambiarías.",
+    "Sé justo contigo al evaluar el resultado; los pequeños avances también cuentan.",
+    "Al terminar el día, define una prioridad realista para mañana.",
+    "Anota lo que aprendiste de la experiencia de hoy antes de elegir el siguiente paso.",
+    "Busca un ritmo que puedas mantener en lugar de un resultado perfecto."
+  ],
+  pt: [
+    "À noite, reflita sobre o que funcionou e o que você mudaria.",
+    "Seja justo consigo ao avaliar o resultado; pequenos avanços também contam.",
+    "Ao fim do dia, defina uma prioridade realista para amanhã.",
+    "Anote o que aprendeu com a experiência de hoje antes de escolher o próximo passo.",
+    "Busque um ritmo que possa manter, em vez de um resultado perfeito."
+  ],
+  de: [
+    "Überlegen Sie am Abend, was funktioniert hat und was Sie ändern möchten.",
+    "Bleiben Sie bei der Bewertung fair zu sich selbst; auch kleine Fortschritte zählen.",
+    "Legen Sie am Ende des Tages eine realistische Priorität für morgen fest.",
+    "Notieren Sie, was Sie heute gelernt haben, bevor Sie den nächsten Schritt wählen.",
+    "Streben Sie einen Rhythmus an, den Sie durchhalten können, statt eines perfekten Ergebnisses."
+  ],
+  fr: [
+    "Le soir, réfléchissez à ce qui a fonctionné et à ce que vous aimeriez changer.",
+    "Soyez juste envers vous-même en évaluant le résultat ; les petits progrès comptent aussi.",
+    "En fin de journée, définissez une priorité réaliste pour demain.",
+    "Notez ce que l’expérience du jour vous a appris avant de choisir la prochaine étape.",
+    "Cherchez un rythme que vous pouvez maintenir plutôt qu’un résultat parfait."
+  ]
+};
+
+// Co-prime rotation lengths yield 35 distinct combinations per sign without
+// adjacent-day repeats. UTC day indexing is independent of host time zone.
+function dailyFullText(sign: Sign, language: Language, isoDate: string, name: string, focus: string): string {
+  const day = Math.floor(Date.parse(isoDate + 'T00:00:00Z') / 86_400_000);
+  const offset = stableHash(sign);
+  const actions = DAILY_FULL_ACTIONS[language];
+  const reflections = DAILY_FULL_REFLECTIONS[language];
+  const index = (length: number) => ((day + offset) % length + length) % length;
+  return [DAILY_FULL_FORMAT[language](name, focus), actions[index(actions.length)], reflections[index(reflections.length)]].join(' ');
+}
 
 const DAILY_TIP_FORMAT: Record<Language, (focus: string) => string> = {
   tr: (focus) => `Bugün ${focus} için on beş dakikalık tek bir somut adım belirle.`,
@@ -1031,7 +1138,7 @@ function dailyEntry(sign: Sign, language: Language, isoDate: string) {
 
   return {
     short: DAILY_SHORT_FORMAT[language](name, opening, focus),
-    full: DAILY_FULL_FORMAT[language](name, focus),
+    full: dailyFullText(sign, language, isoDate, name, focus),
     love: select(LOVE_GUIDANCE[language], seed, 1),
     career: select(CAREER_GUIDANCE[language], seed, 2),
     money: select(MONEY_GUIDANCE[language], seed, 3),

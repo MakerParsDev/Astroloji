@@ -169,6 +169,29 @@ describe('content seed document builder', () => {
     expect(firstSigns.aries.short).not.toEqual(secondSigns.aries.short);
   });
 
+  it('varies complete daily readings for every sign and locale across calendar days', () => {
+    const options = { seedDate: '2026-12-16', dailyDays: 35, skipStaticContent: true };
+    const readDaily = () => buildDocumentsForSeed(options)
+      .filter(({ key }) => key.startsWith('content/daily/'))
+      .map(({ key, payload }) => ({
+        key,
+        signs: (payload as { signs: Record<string, { short: string; full: string }> }).signs
+      }));
+    const docs = readDaily();
+    expect(docs).toHaveLength(210);
+    expect(readDaily()).toEqual(docs);
+    for (const locale of ['tr', 'en', 'es', 'pt', 'de', 'fr']) {
+      const days = docs.filter(({ key }) => key.startsWith('content/daily/' + locale + '/'));
+      expect(days).toHaveLength(35);
+      for (const sign of Object.keys(days[0].signs)) {
+        const full = days.map(({ signs }) => signs[sign].full);
+        expect(new Set(full).size, locale + '/' + sign).toBe(35);
+        expect(full.every((entry) => entry.trim().length > 0 && entry.length <= 1200)).toBe(true);
+      }
+      expect(Object.keys(days[0].signs)).toHaveLength(12);
+    }
+  });
+
   it('builds symmetric pair-specific compatibility without placeholder celebrities', () => {
     const uploads = buildDocumentsForSeed({ seedDate: '2026-03-21' });
     const compatibility = uploads.filter((item) => item.key.startsWith('content/compat/en/'));
