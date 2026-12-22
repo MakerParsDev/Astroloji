@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { MAX_CHAT_HISTORY_TURNS } from '../llm/chatConsultationGenerator';
+import { MAX_CHAT_HISTORY_TURNS } from '@/llm/chatConsultationGenerator';
 
 import {
   CREDIT_PRODUCTS,
@@ -35,7 +35,7 @@ import {
   type TrackEventRequest,
   type TransitChartRequest,
   type UpdateUserRequest
-} from '../types';
+} from '@/types';
 
 const signSchema = z.enum(SIGNS);
 const languageSchema = z.enum(LANGUAGES);
