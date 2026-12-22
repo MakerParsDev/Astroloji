@@ -67,6 +67,14 @@ function createDeletionDb() {
   return { db, batched };
 }
 
+function deleteAccountRequest(env: ReturnType<typeof createTestEnv>, jwt: string) {
+  return createApp().request(
+    '/api/v1/users/me',
+    { method: 'DELETE', headers: { authorization: `Bearer ${jwt}` } },
+    env
+  );
+}
+
 describe('user routes', () => {
   it.each([
     ['denied', async () => ({ allowed: false, remaining: 0, retryAfterSeconds: 9 }), 429, 'RATE_LIMITED'],
@@ -1053,11 +1061,7 @@ describe('user routes', () => {
       userId: 'user-1', isPremium: false, firebaseUid: 'firebase-1'
     });
 
-    const response = await createApp().request(
-      '/api/v1/users/me',
-      { method: 'DELETE', headers: { authorization: `Bearer ${jwt}` } },
-      env
-    );
+    const response = await deleteAccountRequest(env, jwt);
 
     expect(response.status).toBe(status);
     await expect(response.json()).resolves.toMatchObject({ error: { code } });
@@ -1089,11 +1093,7 @@ describe('user routes', () => {
       userId: 'user-1', isPremium: false, firebaseUid: 'firebase-1'
     });
 
-    const response = await createApp().request(
-      '/api/v1/users/me',
-      { method: 'DELETE', headers: { authorization: `Bearer ${jwt}` } },
-      env
-    );
+    const response = await deleteAccountRequest(env, jwt);
 
     expect(response.status).toBe(200);
     expect(checks).toEqual([{ limit: 5, windowSeconds: 60 }]);

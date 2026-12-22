@@ -4,6 +4,21 @@ import { createApp } from '@/index';
 import { signAppJwt } from '@/utils/jwt';
 import { createRateLimiterNamespace, createTestEnv } from '../helpers/env';
 
+function createHealthProbeEnv(limiter: ReturnType<typeof createRateLimiterNamespace>) {
+  const dbFirst = vi.fn(async () => ({ ok: 1 }));
+  const r2Head = vi.fn(async () => ({ size: 1 }) as R2Object);
+  const env = createTestEnv({
+    DB: {
+      prepare: vi.fn(() => ({ first: dbFirst }))
+    } as unknown as D1Database,
+    CONTENT: {
+      head: r2Head
+    } as unknown as R2Bucket,
+    RATE_LIMITER: limiter
+  });
+  return { env, dbFirst, r2Head };
+}
+
 describe('app routes', () => {
   it('returns health status when dependencies are reachable', async () => {
     const app = createApp();
@@ -51,19 +66,9 @@ describe('app routes', () => {
   });
 
   it('rejects rate-limited health requests without querying D1 or R2', async () => {
-    const dbFirst = vi.fn(async () => ({ ok: 1 }));
-    const r2Head = vi.fn(async () => ({ size: 1 }) as R2Object);
-    const env = createTestEnv({
-      DB: {
-        prepare: vi.fn(() => ({ first: dbFirst }))
-      } as unknown as D1Database,
-      CONTENT: {
-        head: r2Head
-      } as unknown as R2Bucket,
-      RATE_LIMITER: createRateLimiterNamespace(
-        async () => ({ allowed: false, remaining: 0, retryAfterSeconds: 7 })
-      )
-    });
+    const { env, dbFirst, r2Head } = createHealthProbeEnv(
+      createRateLimiterNamespace(async () => ({ allowed: false, remaining: 0, retryAfterSeconds: 7 }))
+    );
 
     const response = await createApp().request('/api/v1/health', {
       headers: { 'cf-connecting-ip': '203.0.113.12' }
@@ -79,19 +84,11 @@ describe('app routes', () => {
   });
 
   it('keeps serving health when the rate limiter is unavailable', async () => {
-    const dbFirst = vi.fn(async () => ({ ok: 1 }));
-    const r2Head = vi.fn(async () => ({ size: 1 }) as R2Object);
-    const env = createTestEnv({
-      DB: {
-        prepare: vi.fn(() => ({ first: dbFirst }))
-      } as unknown as D1Database,
-      CONTENT: {
-        head: r2Head
-      } as unknown as R2Bucket,
-      RATE_LIMITER: createRateLimiterNamespace(async () => {
+    const { env, dbFirst, r2Head } = createHealthProbeEnv(
+      createRateLimiterNamespace(async () => {
         throw new Error('rate limiter unavailable');
       })
-    });
+    );
 
     const response = await createApp().request('/api/v1/health', {
       headers: { 'cf-connecting-ip': '203.0.113.13' }
