@@ -460,6 +460,11 @@ export function registerUserRoutes(app: Hono<AppBindings>) {
 
   app.delete('/users/me', async (c) => {
     const auth = c.get('auth');
+    const rateLimitFailure = mapStrictRateLimitResult(
+      await enforceStrictRateLimit(c.env, 'account-delete', auth.userId, 5, 60)
+    );
+    if (rateLimitFailure) return rateLimitFailure;
+
     if (!auth.firebaseUid) {
       return jsonError(
         409,

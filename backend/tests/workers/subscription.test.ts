@@ -379,6 +379,28 @@ async function authenticatedSubscriptionRequest(
   expect(writes.some((write) => write.bindings.includes(event))).toBe(true);
 }
 
+function subscriptionOperationRequest(
+  path: '/api/v1/subscriptions/verify' | '/api/v1/subscriptions/restore',
+  env: ReturnType<typeof createTestEnv>,
+  jwt: string
+) {
+  return createApp().request(
+    path,
+    {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${jwt}`,
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({
+        purchase_token: 'weekly-purchase-token',
+        product_id: 'premium_weekly'
+      })
+    },
+    env
+  );
+}
+
 async function sendSyntheticSubscriptionRtdn(
   env: ReturnType<typeof createTestEnv>,
   messageId: string,
@@ -680,28 +702,69 @@ describe('subscription worker', () => {
   );
 
   it.each([
-    ['denied', async () => ({ allowed: false, remaining: 0, retryAfterSeconds: 6 }), 429, 'RATE_LIMITED'],
-    ['unavailable', async () => { throw new Error('rate limiter unavailable'); }, 503, 'RATE_LIMIT_UNAVAILABLE']
-  ])('fails closed before Play/subscription work when limiter is %s', async (_name, check, status, code) => {
+    ['verify', 'denied', '/api/v1/subscriptions/verify'],
+    ['restore', 'denied', '/api/v1/subscriptions/restore'],
+    ['verify', 'unavailable', '/api/v1/subscriptions/verify'],
+    ['restore', 'unavailable', '/api/v1/subscriptions/restore']
+  ] as const)('fails closed before %s work when limiter is %s', async (_operation, mode, path) => {
     const { db, reads, writes } = createRecordingDb();
-    const limiterCheck = vi.fn(check);
+    const limiterCheck = vi.fn(
+      mode === 'denied'
+        ? async () => ({ allowed: false, remaining: 0, retryAfterSeconds: 8 })
+        : async () => {
+            throw new Error('rate limiter unavailable');
+          }
+    );
     const env = createTestEnv({ DB: db, RATE_LIMITER: createRateLimiterNamespace(limiterCheck) });
     const jwt = await signAppJwt(env, { userId: 'user-1', isPremium: false });
-    const response = await createApp().request(
-      '/api/v1/subscriptions/verify',
-      {
-        method: 'POST',
-        headers: { authorization: `Bearer ${jwt}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ purchase_token: 'weekly-purchase-token', product_id: 'premium_weekly' })
-      },
-      env
-    );
-    expect(response.status).toBe(status);
-    await expect(response.json()).resolves.toMatchObject({ error: { code } });
+    const response = await subscriptionOperationRequest(path, env, jwt);
     expect(limiterCheck).toHaveBeenCalledTimes(1);
     expect(verifySubscriptionPurchaseMock).not.toHaveBeenCalled();
     expect(reads.some((read) => read.sql.includes('SELECT user_id FROM subscriptions'))).toBe(false);
     expect(writes).toHaveLength(0);
+    if (mode === 'denied') {
+      expect(response.status).toBe(429);
+      await expect(response.json()).resolves.toMatchObject({ error: { code: 'RATE_LIMITED' } });
+      expect(response.headers.get('retry-after')).toBe('8');
+    } else {
+      expect(response.status).toBe(503);
+      await expect(response.json()).resolves.toMatchObject({ error: { code: 'RATE_LIMIT_UNAVAILABLE' } });
+    }
+  });
+
+  it('uses a distinct rate-limit class for restore and applies the per-user 5 per minute policy', async () => {
+    const names: string[] = [];
+    const checks: Array<{ limit: number; windowSeconds: number }> = [];
+    const { db } = createRecordingDb();
+    const env = createTestEnv({
+      DB: db,
+      PACKAGE_NAME: 'com.parsfilo.astrology',
+      RATE_LIMITER: {
+        getByName(name: string) {
+          names.push(name);
+          return {
+            async check(input: { limit: number; windowSeconds: number }) {
+              checks.push(input);
+              return { allowed: true, remaining: 4, retryAfterSeconds: 0 };
+            }
+          };
+        }
+      } as unknown as ReturnType<typeof createTestEnv>['RATE_LIMITER']
+    });
+    const jwt = await signAppJwt(env, { userId: 'user-1', isPremium: false });
+    verifySubscriptionPurchaseMock.mockResolvedValue(activeWeeklySubscription());
+    const request = (operation: 'verify' | 'restore') =>
+      subscriptionOperationRequest(`/api/v1/subscriptions/${operation}`, env, jwt);
+
+    expect((await request('verify')).status).toBe(200);
+    expect((await request('restore')).status).toBe(200);
+    expect(checks).toEqual([
+      { limit: 5, windowSeconds: 60 },
+      { limit: 5, windowSeconds: 60 }
+    ]);
+    expect(names).toHaveLength(2);
+    expect(names[0]).not.toBe(names[1]);
+    expect(verifySubscriptionPurchaseMock).toHaveBeenCalledTimes(2);
   });
 
   beforeEach(() => {

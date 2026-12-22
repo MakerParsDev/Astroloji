@@ -67,6 +67,14 @@ function createDeletionDb() {
   return { db, batched };
 }
 
+function deleteAccountRequest(env: ReturnType<typeof createTestEnv>, jwt: string) {
+  return createApp().request(
+    '/api/v1/users/me',
+    { method: 'DELETE', headers: { authorization: `Bearer ${jwt}` } },
+    env
+  );
+}
+
 describe('user routes', () => {
   it.each([
     ['denied', async () => ({ allowed: false, remaining: 0, retryAfterSeconds: 9 }), 429, 'RATE_LIMITED'],
@@ -1033,5 +1041,63 @@ describe('user routes', () => {
     );
 
     expect(response.status).toBe(401);
+  });
+
+  it.each([
+    ['denied', async () => ({ allowed: false, remaining: 0, retryAfterSeconds: 12 }), 429, 'RATE_LIMITED'],
+    ['unavailable', async () => { throw new Error('rate limiter unavailable'); }, 503, 'RATE_LIMIT_UNAVAILABLE']
+  ])('fails closed before account deletion when limiter is %s', async (_name, check, status, code) => {
+    const { db, batched } = createDeletionDb();
+    const limiterCheck = vi.fn(check);
+    const cacheList = vi.fn();
+    const contentList = vi.fn();
+    const env = createTestEnv({
+      DB: db,
+      RATE_LIMITER: createRateLimiterNamespace(limiterCheck),
+      CACHE: { list: cacheList } as unknown as KVNamespace,
+      CONTENT: { list: contentList } as unknown as R2Bucket
+    });
+    const jwt = await signAppJwt(env, {
+      userId: 'user-1', isPremium: false, firebaseUid: 'firebase-1'
+    });
+
+    const response = await deleteAccountRequest(env, jwt);
+
+    expect(response.status).toBe(status);
+    await expect(response.json()).resolves.toMatchObject({ error: { code } });
+    if (status === 429) expect(response.headers.get('retry-after')).toBe('12');
+    expect(limiterCheck).toHaveBeenCalledTimes(1);
+    expect(cacheList).not.toHaveBeenCalled();
+    expect(contentList).not.toHaveBeenCalled();
+    expect(batched).toEqual([]);
+    expect(deleteFirebaseUserMock).not.toHaveBeenCalled();
+  });
+
+  it('applies the per-user 5 per minute limit within quota and still deletes the account', async () => {
+    const { db, batched } = createDeletionDb();
+    const checks: Array<{ limit: number; windowSeconds: number }> = [];
+    const env = createTestEnv({
+      DB: db,
+      RATE_LIMITER: {
+        getByName() {
+          return {
+            async check(input: { limit: number; windowSeconds: number }) {
+              checks.push(input);
+              return { allowed: true, remaining: 4, retryAfterSeconds: 0 };
+            }
+          };
+        }
+      } as unknown as ReturnType<typeof createTestEnv>['RATE_LIMITER']
+    });
+    const jwt = await signAppJwt(env, {
+      userId: 'user-1', isPremium: false, firebaseUid: 'firebase-1'
+    });
+
+    const response = await deleteAccountRequest(env, jwt);
+
+    expect(response.status).toBe(200);
+    expect(checks).toEqual([{ limit: 5, windowSeconds: 60 }]);
+    expect(batched.length).toBeGreaterThan(0);
+    expect(deleteFirebaseUserMock).toHaveBeenCalledWith(env, 'firebase-1');
   });
 });

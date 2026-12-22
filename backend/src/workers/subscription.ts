@@ -463,7 +463,15 @@ export function registerSubscriptionRoutes(
     return verifyAndPersistSubscription(c, 'purchased');
   });
 
-  app.post('/subscriptions/restore', (c) => verifyAndPersistSubscription(c, 'renewed'));
+  app.post('/subscriptions/restore', async (c) => {
+    const userId = c.get('auth').userId;
+    const rateLimitFailure = mapStrictRateLimitResult(
+      await enforceStrictRateLimit(c.env, 'subscription-restore', userId, 5, 60)
+    );
+    if (rateLimitFailure) return rateLimitFailure;
+
+    return verifyAndPersistSubscription(c, 'renewed');
+  });
 
   app.post('/webhooks/play-rtdn', async (c) => {
     const requestId = c.get('requestId');
