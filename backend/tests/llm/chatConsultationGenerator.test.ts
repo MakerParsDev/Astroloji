@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { DAILY_LLM_TOKEN_LIMIT } from '@/llm/budget';
+
 import {
   buildChatConsultationPrompt,
   generateChatReply,
@@ -9,6 +11,8 @@ import {
 } from '@/llm/chatConsultationGenerator';
 import type { DeepReadingChartSummary } from '@/llm/deepReadingGenerator';
 import { LlmProviderError, type LlmGenerateResult, type LlmProvider } from '@/llm/provider';
+
+import { createBrokenBudgetContext, createBudgetTestEnv } from '../helpers/llmBudget';
 
 const chart: DeepReadingChartSummary = {
   sunSign: 'leo',
@@ -146,5 +150,35 @@ describe('generateChatReply', () => {
 
     expect(result.reply).toBeNull();
     expect(result.attempts).toEqual([{ providerId: 'stub', error: 'stub failed' }]);
+  });
+});
+
+describe('generateChatReply budget', () => {
+  it('records usage after a successful provider call for a user', async () => {
+    const { context, recordedTokens } = await createBudgetTestEnv();
+    const provider = providerReturning('A grounded answer.');
+
+    const result = await generateChatReply([provider], baseInput, context);
+
+    expect(result.reply).toBe('A grounded answer.');
+    expect(await recordedTokens()).toBe('15');
+  });
+
+  it('does not call the provider when the daily budget is exceeded', async () => {
+    const { context } = await createBudgetTestEnv({ usedTokens: DAILY_LLM_TOKEN_LIMIT });
+    const provider = providerReturning('A grounded answer.');
+
+    const result = await generateChatReply([provider], baseInput, context);
+
+    expect(result).toEqual({ reply: null, attempts: [] });
+    expect(provider.generate).not.toHaveBeenCalled();
+  });
+
+  it('still generates when budget KV fails (fail open)', async () => {
+    const provider = providerReturning('A grounded answer.');
+
+    const result = await generateChatReply([provider], baseInput, createBrokenBudgetContext());
+
+    expect(result.reply).toBe('A grounded answer.');
   });
 });

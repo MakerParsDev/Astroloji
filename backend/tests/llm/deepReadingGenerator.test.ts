@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { DAILY_LLM_TOKEN_LIMIT } from '@/llm/budget';
 import { buildDeepReadingPrompt, generateDeepReading, type DeepReadingChartSummary } from '@/llm/deepReadingGenerator';
 import { LlmProviderError, type LlmGenerateResult, type LlmProvider } from '@/llm/provider';
+
+import { createBrokenBudgetContext, createBudgetTestEnv } from '../helpers/llmBudget';
 
 const chart: DeepReadingChartSummary = {
   sunSign: 'leo',
@@ -121,5 +124,61 @@ describe('generateDeepReading', () => {
 
     expect(result.text).toBeNull();
     expect(result.attempts).toEqual([{ providerId: 'stub', error: 'stub failed' }]);
+  });
+});
+
+describe('generateDeepReading budget', () => {
+  const longEnoughText = 'A '.repeat(150);
+
+  it('adds usage to the user budget after a successful generation', async () => {
+    const { context, recordedTokens } = await createBudgetTestEnv();
+    const provider = providerReturning(longEnoughText);
+
+    const result = await generateDeepReading([provider], { chart, language: 'en' }, context);
+
+    expect(result.text).toBe(longEnoughText.trim());
+    expect(await recordedTokens()).toBe('15');
+  });
+
+  it('skips the provider once the daily budget is exhausted', async () => {
+    const { context } = await createBudgetTestEnv({ usedTokens: DAILY_LLM_TOKEN_LIMIT });
+    const provider = providerReturning(longEnoughText);
+
+    const result = await generateDeepReading([provider], { chart, language: 'en' }, context);
+
+    expect(result).toEqual({ text: null, attempts: [] });
+    expect(provider.generate).not.toHaveBeenCalled();
+  });
+
+  it('serves content when budget reads throw (fail open)', async () => {
+    const provider = providerReturning(longEnoughText);
+
+    const result = await generateDeepReading([provider], { chart, language: 'en' }, createBrokenBudgetContext());
+
+    expect(result.text).toBe(longEnoughText.trim());
+  });
+
+  it('still returns content when usage recording fails after success', async () => {
+    let reads = 0;
+    const cache = {
+      async get() {
+        reads += 1;
+        // First read is the budget check; allow it.
+        if (reads === 1) return '0';
+        throw new Error('kv unavailable');
+      },
+      async put() {
+        throw new Error('kv unavailable');
+      }
+    } as unknown as KVNamespace;
+    const provider = providerReturning(longEnoughText);
+
+    const result = await generateDeepReading([provider], { chart, language: 'en' }, {
+      env: { CACHE: cache },
+      userId: 'user-1',
+      dateKey: '2026-08-10'
+    });
+
+    expect(result.text).toBe(longEnoughText.trim());
   });
 });
