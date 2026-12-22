@@ -24,10 +24,10 @@ import {
   validateChatMessageBody,
   validateTrackEventBody,
   validateNotificationBody
-} from '@/utils/validators';
+} from '../../src/utils/validators';
 
-import { MAX_CHAT_HISTORY_TURNS } from '@/llm/chatConsultationGenerator';
-import { MOOD_VALUES } from '@/types';
+import { MAX_CHAT_HISTORY_TURNS } from '../../src/llm/chatConsultationGenerator';
+import { MOOD_VALUES } from '../../src/types';
 
 const CHAT_MESSAGE_MAX_LENGTH = 2000;
 const CHAT_TURN_MAX_CONTENT_LENGTH = 2000;
