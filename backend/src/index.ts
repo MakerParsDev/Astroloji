@@ -106,6 +106,13 @@ export function createApp(options: CreateAppOptions = {}) {
   });
 
   app.get('/api/v1/health', async (c) => {
+    const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
+    const rateLimit = await enforceStrictRateLimit(c.env, 'health', ip, 60, 60);
+    if (rateLimit.status === 'ok') {
+      const rateLimitFailure = mapStrictRateLimitResult(rateLimit);
+      if (rateLimitFailure) return rateLimitFailure;
+    }
+
     await c.env.DB.prepare('SELECT 1 AS ok').first();
     await c.env.CONTENT.head('healthcheck');
 

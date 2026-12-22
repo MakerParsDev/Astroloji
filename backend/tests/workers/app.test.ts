@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '@/index';
 import { signAppJwt } from '@/utils/jwt';
-import { createTestEnv } from '../helpers/env';
+import { createRateLimiterNamespace, createTestEnv } from '../helpers/env';
 
 describe('app routes', () => {
   it('returns health status when dependencies are reachable', async () => {
@@ -13,6 +13,94 @@ describe('app routes', () => {
     await expect(response.json()).resolves.toMatchObject({
       status: 'ok'
     });
+  });
+
+  it('applies the health rate limit per client IP with a 60 request policy', async () => {
+    const names: string[] = [];
+    const checks: Array<{ limit: number; windowSeconds: number }> = [];
+    const env = createTestEnv({
+      RATE_LIMITER: {
+        getByName(name: string) {
+          names.push(name);
+          return {
+            async check(input: { limit: number; windowSeconds: number }) {
+              checks.push(input);
+              return { allowed: true, remaining: 59, retryAfterSeconds: 0 };
+            }
+          };
+        }
+      } as unknown as ReturnType<typeof createTestEnv>['RATE_LIMITER']
+    });
+    const app = createApp();
+
+    const first = await app.request('/api/v1/health', {
+      headers: { 'cf-connecting-ip': '203.0.113.10' }
+    }, env);
+    const second = await app.request('/api/v1/health', {
+      headers: { 'cf-connecting-ip': '203.0.113.11' }
+    }, env);
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(checks).toEqual([
+      { limit: 60, windowSeconds: 60 },
+      { limit: 60, windowSeconds: 60 }
+    ]);
+    expect(names).toHaveLength(2);
+    expect(names[0]).not.toBe(names[1]);
+  });
+
+  it('rejects rate-limited health requests without querying D1 or R2', async () => {
+    const dbFirst = vi.fn(async () => ({ ok: 1 }));
+    const r2Head = vi.fn(async () => ({ size: 1 }) as R2Object);
+    const env = createTestEnv({
+      DB: {
+        prepare: vi.fn(() => ({ first: dbFirst }))
+      } as unknown as D1Database,
+      CONTENT: {
+        head: r2Head
+      } as unknown as R2Bucket,
+      RATE_LIMITER: createRateLimiterNamespace(
+        async () => ({ allowed: false, remaining: 0, retryAfterSeconds: 7 })
+      )
+    });
+
+    const response = await createApp().request('/api/v1/health', {
+      headers: { 'cf-connecting-ip': '203.0.113.12' }
+    }, env);
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('7');
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: 'RATE_LIMITED' }
+    });
+    expect(dbFirst).not.toHaveBeenCalled();
+    expect(r2Head).not.toHaveBeenCalled();
+  });
+
+  it('keeps serving health when the rate limiter is unavailable', async () => {
+    const dbFirst = vi.fn(async () => ({ ok: 1 }));
+    const r2Head = vi.fn(async () => ({ size: 1 }) as R2Object);
+    const env = createTestEnv({
+      DB: {
+        prepare: vi.fn(() => ({ first: dbFirst }))
+      } as unknown as D1Database,
+      CONTENT: {
+        head: r2Head
+      } as unknown as R2Bucket,
+      RATE_LIMITER: createRateLimiterNamespace(async () => {
+        throw new Error('rate limiter unavailable');
+      })
+    });
+
+    const response = await createApp().request('/api/v1/health', {
+      headers: { 'cf-connecting-ip': '203.0.113.13' }
+    }, env);
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ status: 'ok' });
+    expect(dbFirst).toHaveBeenCalledTimes(1);
+    expect(r2Head).toHaveBeenCalledWith('healthcheck');
   });
 
   it('serves a public, search-readable app homepage without user data', async () => {

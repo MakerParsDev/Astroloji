@@ -704,6 +704,74 @@ describe('subscription worker', () => {
     expect(writes).toHaveLength(0);
   });
 
+  it.each([
+    ['denied', async () => ({ allowed: false, remaining: 0, retryAfterSeconds: 8 }), 429, 'RATE_LIMITED'],
+    ['unavailable', async () => { throw new Error('rate limiter unavailable'); }, 503, 'RATE_LIMIT_UNAVAILABLE']
+  ])('fails closed before restore work when limiter is %s', async (_name, check, status, code) => {
+    const { db, reads, writes } = createRecordingDb();
+    const limiterCheck = vi.fn(check);
+    const env = createTestEnv({ DB: db, RATE_LIMITER: createRateLimiterNamespace(limiterCheck) });
+    const jwt = await signAppJwt(env, { userId: 'user-1', isPremium: false });
+    const response = await createApp().request(
+      '/api/v1/subscriptions/restore',
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${jwt}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ purchase_token: 'weekly-purchase-token', product_id: 'premium_weekly' })
+      },
+      env
+    );
+    expect(response.status).toBe(status);
+    await expect(response.json()).resolves.toMatchObject({ error: { code } });
+    if (status === 429) expect(response.headers.get('retry-after')).toBe('8');
+    expect(limiterCheck).toHaveBeenCalledTimes(1);
+    expect(verifySubscriptionPurchaseMock).not.toHaveBeenCalled();
+    expect(reads.some((read) => read.sql.includes('SELECT user_id FROM subscriptions'))).toBe(false);
+    expect(writes).toHaveLength(0);
+  });
+
+  it('uses a distinct rate-limit class for restore and applies the per-user 5 per minute policy', async () => {
+    const names: string[] = [];
+    const checks: Array<{ limit: number; windowSeconds: number }> = [];
+    const { db } = createRecordingDb();
+    const env = createTestEnv({
+      DB: db,
+      PACKAGE_NAME: 'com.parsfilo.astrology',
+      RATE_LIMITER: {
+        getByName(name: string) {
+          names.push(name);
+          return {
+            async check(input: { limit: number; windowSeconds: number }) {
+              checks.push(input);
+              return { allowed: true, remaining: 4, retryAfterSeconds: 0 };
+            }
+          };
+        }
+      } as unknown as ReturnType<typeof createTestEnv>['RATE_LIMITER']
+    });
+    const jwt = await signAppJwt(env, { userId: 'user-1', isPremium: false });
+    verifySubscriptionPurchaseMock.mockResolvedValue(activeWeeklySubscription());
+    const request = (path: 'verify' | 'restore') => createApp().request(
+      `/api/v1/subscriptions/${path}`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${jwt}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ purchase_token: 'weekly-purchase-token', product_id: 'premium_weekly' })
+      },
+      env
+    );
+
+    expect((await request('verify')).status).toBe(200);
+    expect((await request('restore')).status).toBe(200);
+    expect(checks).toEqual([
+      { limit: 5, windowSeconds: 60 },
+      { limit: 5, windowSeconds: 60 }
+    ]);
+    expect(names).toHaveLength(2);
+    expect(names[0]).not.toBe(names[1]);
+    expect(verifySubscriptionPurchaseMock).toHaveBeenCalledTimes(2);
+  });
+
   beforeEach(() => {
     vi.restoreAllMocks();
     getSubscriptionStatusMock.mockReset();
