@@ -3,6 +3,15 @@ import type { Env } from '@/types';
 /** Covers a full day plus timezone skew so a late-arriving write from a user near midnight UTC still expires sanely. */
 const BUDGET_TTL_SECONDS = 60 * 60 * 30;
 
+/**
+ * Daily per-user LLM token ceiling. Derived from the generators' highest
+ * maxOutputTokens (deep reading 1400, daily content 600, chat 500): a very
+ * heavy day of ~2 deep readings (≈2200 tokens each, incl. prompt) plus ~40
+ * chat turns (≈1400 tokens each, incl. chart + history) is ~60k tokens, so
+ * 80k stays well above normal use while still capping runaway spend.
+ */
+export const DAILY_LLM_TOKEN_LIMIT = 80_000;
+
 export interface LlmBudgetPolicy {
   dailyTokenLimit: number;
 }
@@ -28,6 +37,8 @@ function readSafeCount(raw: string | null): number {
  * boundary — under-counting in a race only ever lets a request through, never
  * blocks a legitimate one, and the deterministic cache in cache.ts means most
  * requests never reach this check at all (they read a cached response).
+ *
+ * KV read errors fail open (allow) so a storage hiccup never blocks content.
  */
 export async function checkLlmBudget(
   env: Pick<Env, 'CACHE'>,
@@ -35,12 +46,16 @@ export async function checkLlmBudget(
   dateKey: string,
   policy: LlmBudgetPolicy
 ): Promise<LlmBudgetCheck> {
-  const usedTokens = readSafeCount(await env.CACHE.get(buildBudgetKey(userId, dateKey), 'text'));
-  return {
-    allowed: usedTokens < policy.dailyTokenLimit,
-    usedTokens,
-    remainingTokens: Math.max(0, policy.dailyTokenLimit - usedTokens)
-  };
+  try {
+    const usedTokens = readSafeCount(await env.CACHE.get(buildBudgetKey(userId, dateKey), 'text'));
+    return {
+      allowed: usedTokens < policy.dailyTokenLimit,
+      usedTokens,
+      remainingTokens: Math.max(0, policy.dailyTokenLimit - usedTokens)
+    };
+  } catch {
+    return { allowed: true, usedTokens: 0, remainingTokens: policy.dailyTokenLimit };
+  }
 }
 
 export async function recordLlmUsage(
@@ -53,7 +68,11 @@ export async function recordLlmUsage(
     throw new RangeError('tokensUsed must be a non-negative safe integer.');
   }
 
-  const key = buildBudgetKey(userId, dateKey);
-  const current = readSafeCount(await env.CACHE.get(key, 'text'));
-  await env.CACHE.put(key, String(current + tokensUsed), { expirationTtl: BUDGET_TTL_SECONDS });
+  try {
+    const key = buildBudgetKey(userId, dateKey);
+    const current = readSafeCount(await env.CACHE.get(key, 'text'));
+    await env.CACHE.put(key, String(current + tokensUsed), { expirationTtl: BUDGET_TTL_SECONDS });
+  } catch {
+    // Budget recording is best-effort; a KV outage must not discard generated content.
+  }
 }

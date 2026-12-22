@@ -1,7 +1,8 @@
-import type { Language } from '@/types';
+import type { Env, Language } from '@/types';
 
+import { checkLlmBudget, DAILY_LLM_TOKEN_LIMIT } from './budget';
 import type { LlmGenerateRequest, LlmProvider } from './provider';
-import { routeLlmGenerate } from './router';
+import { routeLlmGenerate, routeLlmGenerateForUser } from './router';
 
 /** Bump when the prompt below changes — see DAILY_CONTENT_PROMPT_VERSION for why. */
 export const DEEP_READING_PROMPT_VERSION = 'deep-reading-v1';
@@ -114,11 +115,29 @@ export interface DeepReadingGenerationResult {
   attempts: DeepReadingGenerationAttempt[];
 }
 
+export interface LlmUserBudgetContext {
+  env: Pick<Env, 'CACHE'>;
+  userId: string;
+  dateKey: string;
+}
+
 export async function generateDeepReading(
   providers: readonly LlmProvider[],
-  input: DeepReadingGeneratorInput
+  input: DeepReadingGeneratorInput,
+  budget?: LlmUserBudgetContext
 ): Promise<DeepReadingGenerationResult> {
-  const routed = await routeLlmGenerate(providers, buildDeepReadingPrompt(input));
+  if (budget) {
+    const budgetCheck = await checkLlmBudget(budget.env, budget.userId, budget.dateKey, {
+      dailyTokenLimit: DAILY_LLM_TOKEN_LIMIT
+    });
+    if (!budgetCheck.allowed) {
+      return { text: null, attempts: [] };
+    }
+  }
+
+  const routed = budget
+    ? await routeLlmGenerateForUser(budget.env, providers, budget.userId, budget.dateKey, buildDeepReadingPrompt(input))
+    : await routeLlmGenerate(providers, buildDeepReadingPrompt(input));
   if (!routed.result) {
     return { text: null, attempts: routed.attempts };
   }

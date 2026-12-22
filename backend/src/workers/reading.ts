@@ -7,6 +7,7 @@ import { enforceStrictRateLimit, mapStrictRateLimitResult } from '@/services/rat
 import { buildChartFingerprint, deriveChartReadingSummary } from '@/services/chartReadingSummary';
 import { getCreditBalance, spendCreditsOnce } from '@/services/credits';
 import type { AppBindings } from '@/types';
+import { getDateIdentifier } from '@/utils/date';
 import { validateDeepReadingBody } from '@/utils/validators';
 import { getDecryptedBirthData } from '@/workers/birthData';
 
@@ -97,10 +98,14 @@ export function registerReadingRoutes(app: Hono<AppBindings>): void {
     });
 
     const providers = buildReadingProviderChain(c.env);
-    const { text } = await generateDeepReading(providers, {
-      chart: deriveChartReadingSummary(chart),
-      language: body.language
-    });
+    const { text } = await generateDeepReading(
+      providers,
+      {
+        chart: deriveChartReadingSummary(chart),
+        language: body.language
+      },
+      { env: c.env, userId: auth.userId, dateKey: getDateIdentifier() }
+    );
     if (!text) {
       return jsonError(
         503,

@@ -1,8 +1,9 @@
-import type { Language } from '@/types';
+import type { Env, Language } from '@/types';
 
-import type { DeepReadingChartSummary } from './deepReadingGenerator';
+import { checkLlmBudget, DAILY_LLM_TOKEN_LIMIT } from './budget';
+import type { DeepReadingChartSummary, LlmUserBudgetContext } from './deepReadingGenerator';
 import type { LlmGenerateRequest, LlmMessage, LlmProvider } from './provider';
-import { routeLlmGenerate } from './router';
+import { routeLlmGenerate, routeLlmGenerateForUser } from './router';
 
 /** Bump when the system prompt below changes. */
 export const CHAT_CONSULTATION_PROMPT_VERSION = 'chat-consultation-v1';
@@ -109,9 +110,21 @@ export interface ChatConsultationResult {
 
 export async function generateChatReply(
   providers: readonly LlmProvider[],
-  input: ChatConsultationInput
+  input: ChatConsultationInput,
+  budget?: LlmUserBudgetContext
 ): Promise<ChatConsultationResult> {
-  const routed = await routeLlmGenerate(providers, buildChatConsultationPrompt(input));
+  if (budget) {
+    const budgetCheck = await checkLlmBudget(budget.env, budget.userId, budget.dateKey, {
+      dailyTokenLimit: DAILY_LLM_TOKEN_LIMIT
+    });
+    if (!budgetCheck.allowed) {
+      return { reply: null, attempts: [] };
+    }
+  }
+
+  const routed = budget
+    ? await routeLlmGenerateForUser(budget.env, providers, budget.userId, budget.dateKey, buildChatConsultationPrompt(input))
+    : await routeLlmGenerate(providers, buildChatConsultationPrompt(input));
   if (!routed.result) {
     return { reply: null, attempts: routed.attempts };
   }

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { DAILY_LLM_TOKEN_LIMIT } from '@/llm/budget';
+
 import {
   buildChatConsultationPrompt,
   generateChatReply,
@@ -146,5 +148,68 @@ describe('generateChatReply', () => {
 
     expect(result.reply).toBeNull();
     expect(result.attempts).toEqual([{ providerId: 'stub', error: 'stub failed' }]);
+  });
+});
+
+function createFakeKv(initial: Record<string, string> = {}) {
+  const store = new Map<string, string>(Object.entries(initial));
+  return {
+    store,
+    async get(key: string) {
+      return store.get(key) ?? null;
+    },
+    async put(key: string, value: string) {
+      store.set(key, value);
+    }
+  } as unknown as KVNamespace & { store: Map<string, string> };
+}
+
+describe('generateChatReply budget', () => {
+  it('records usage after a successful provider call for a user', async () => {
+    const cache = createFakeKv();
+    const provider = providerReturning('A grounded answer.');
+
+    const result = await generateChatReply([provider], baseInput, {
+      env: { CACHE: cache as unknown as KVNamespace },
+      userId: 'user-1',
+      dateKey: '2026-08-10'
+    });
+
+    expect(result.reply).toBe('A grounded answer.');
+    expect(cache.store.get('llm-budget:2026-08-10:user-1')).toBe('15');
+  });
+
+  it('does not call the provider when the daily budget is exceeded', async () => {
+    const cache = createFakeKv({ 'llm-budget:2026-08-10:user-1': String(DAILY_LLM_TOKEN_LIMIT) });
+    const provider = providerReturning('A grounded answer.');
+
+    const result = await generateChatReply([provider], baseInput, {
+      env: { CACHE: cache as unknown as KVNamespace },
+      userId: 'user-1',
+      dateKey: '2026-08-10'
+    });
+
+    expect(result).toEqual({ reply: null, attempts: [] });
+    expect(provider.generate).not.toHaveBeenCalled();
+  });
+
+  it('still generates when budget KV fails (fail open)', async () => {
+    const cache = {
+      async get() {
+        throw new Error('kv unavailable');
+      },
+      async put() {
+        throw new Error('kv unavailable');
+      }
+    } as unknown as KVNamespace;
+    const provider = providerReturning('A grounded answer.');
+
+    const result = await generateChatReply([provider], baseInput, {
+      env: { CACHE: cache },
+      userId: 'user-1',
+      dateKey: '2026-08-10'
+    });
+
+    expect(result.reply).toBe('A grounded answer.');
   });
 });

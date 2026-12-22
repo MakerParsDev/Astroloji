@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { DAILY_LLM_TOKEN_LIMIT } from '@/llm/budget';
 import { buildDeepReadingPrompt, generateDeepReading, type DeepReadingChartSummary } from '@/llm/deepReadingGenerator';
 import { LlmProviderError, type LlmGenerateResult, type LlmProvider } from '@/llm/provider';
 
@@ -121,5 +122,97 @@ describe('generateDeepReading', () => {
 
     expect(result.text).toBeNull();
     expect(result.attempts).toEqual([{ providerId: 'stub', error: 'stub failed' }]);
+  });
+});
+
+function createFakeKv(initial: Record<string, string> = {}) {
+  const store = new Map<string, string>(Object.entries(initial));
+  return {
+    store,
+    async get(key: string) {
+      return store.get(key) ?? null;
+    },
+    async put(key: string, value: string) {
+      store.set(key, value);
+    },
+    async delete(key: string) {
+      store.delete(key);
+    }
+  } as unknown as KVNamespace & { store: Map<string, string> };
+}
+
+describe('generateDeepReading budget', () => {
+  const longEnoughText = 'A '.repeat(150);
+
+  it('records usage after a successful provider call for a user', async () => {
+    const cache = createFakeKv();
+    const provider = providerReturning(longEnoughText);
+
+    const result = await generateDeepReading([provider], { chart, language: 'en' }, {
+      env: { CACHE: cache as unknown as KVNamespace },
+      userId: 'user-1',
+      dateKey: '2026-08-10'
+    });
+
+    expect(result.text).toBe(longEnoughText.trim());
+    expect(cache.store.get('llm-budget:2026-08-10:user-1')).toBe('15');
+  });
+
+  it('does not call the provider when the daily budget is exceeded', async () => {
+    const cache = createFakeKv({ 'llm-budget:2026-08-10:user-1': String(DAILY_LLM_TOKEN_LIMIT) });
+    const provider = providerReturning(longEnoughText);
+
+    const result = await generateDeepReading([provider], { chart, language: 'en' }, {
+      env: { CACHE: cache as unknown as KVNamespace },
+      userId: 'user-1',
+      dateKey: '2026-08-10'
+    });
+
+    expect(result).toEqual({ text: null, attempts: [] });
+    expect(provider.generate).not.toHaveBeenCalled();
+  });
+
+  it('still generates when the budget KV read fails (fail open)', async () => {
+    const cache = {
+      async get() {
+        throw new Error('kv unavailable');
+      },
+      async put() {
+        throw new Error('kv unavailable');
+      }
+    } as unknown as KVNamespace;
+    const provider = providerReturning(longEnoughText);
+
+    const result = await generateDeepReading([provider], { chart, language: 'en' }, {
+      env: { CACHE: cache },
+      userId: 'user-1',
+      dateKey: '2026-08-10'
+    });
+
+    expect(result.text).toBe(longEnoughText.trim());
+  });
+
+  it('still returns content when usage recording fails after success', async () => {
+    let reads = 0;
+    const cache = {
+      async get() {
+        reads += 1;
+        // First read is the budget check; allow it.
+        if (reads === 1) return '0';
+        throw new Error('kv unavailable');
+      },
+      async put() {
+        throw new Error('kv unavailable');
+      }
+    } as unknown as KVNamespace;
+    const provider = providerReturning(longEnoughText);
+
+    const result = await generateDeepReading([provider], { chart, language: 'en' }, {
+      env: { CACHE: cache },
+      userId: 'user-1',
+      dateKey: '2026-08-10'
+    });
+
+    expect(result.text).toBe(longEnoughText.trim());
   });
 });

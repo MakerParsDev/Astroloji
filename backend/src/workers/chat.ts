@@ -7,6 +7,7 @@ import { enforceStrictRateLimit, mapStrictRateLimitResult } from '@/services/rat
 import { deriveChartReadingSummary } from '@/services/chartReadingSummary';
 import { getCreditBalance, spendCredits } from '@/services/credits';
 import type { AppBindings } from '@/types';
+import { getDateIdentifier } from '@/utils/date';
 import { validateChatMessageBody } from '@/utils/validators';
 import { getDecryptedBirthData } from '@/workers/birthData';
 
@@ -49,12 +50,16 @@ export function registerChatRoutes(app: Hono<AppBindings>): void {
     });
 
     const providers = buildReadingProviderChain(c.env);
-    const { reply } = await generateChatReply(providers, {
-      chart: deriveChartReadingSummary(chart),
-      language: body.language,
-      history: body.history,
-      message: body.message
-    });
+    const { reply } = await generateChatReply(
+      providers,
+      {
+        chart: deriveChartReadingSummary(chart),
+        language: body.language,
+        history: body.history,
+        message: body.message
+      },
+      { env: c.env, userId, dateKey: getDateIdentifier() }
+    );
     if (!reply) {
       return jsonError(503, 'CHAT_UNAVAILABLE', 'The consultation is unavailable right now. Try again shortly.');
     }

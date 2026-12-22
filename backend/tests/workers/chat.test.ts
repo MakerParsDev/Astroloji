@@ -183,7 +183,8 @@ describe('chat worker', () => {
           { role: 'user', content: 'first question' },
           { role: 'assistant', content: 'first answer' }
         ]
-      })
+      }),
+      expect.objectContaining({ userId: 'user-1', dateKey: expect.any(String) })
     );
   });
 
