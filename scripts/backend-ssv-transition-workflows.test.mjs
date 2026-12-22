@@ -18,6 +18,20 @@ function ordered(content, tokens) {
   }
 }
 
+function stepBlock(content, stepName) {
+  const lines = content.split('\n');
+  const start = lines.findIndex((line) => line === `      - name: ${stepName}`);
+  assert.ok(start >= 0, `Missing step: ${stepName}`);
+  let end = lines.length;
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (/^      - /.test(lines[index])) {
+      end = index;
+      break;
+    }
+  }
+  return lines.slice(start, end).join('\n');
+}
+
 test('transition deploy keeps legacy forwarding disabled without relaxing future deadline bounds', () => {
   const section = deploy.slice(deploy.indexOf('name: Validate disabled or bounded future legacy forwarding deadline'));
   const code = section.match(/node <<'NODE'\n([\s\S]*?)\n          NODE/)?.[1]?.replace(/^          /gm, '');
@@ -137,4 +151,37 @@ test('rollback summary treats dynamic workflow inputs as shell data', () => {
   assert.ok(summary.includes('DELETE_WORKER: ' + String.fromCharCode(36) + '{{ inputs.delete_worker }}'));
   assert.match(summary, /echo "- Worker deleted: \$DELETE_WORKER"/);
   assert.doesNotMatch(summary, /echo[^\n]*\$\{\{/);
+});
+
+
+test('transition workflows install the pinned Doppler CLI', () => {
+  const production = fs.readFileSync('.github/workflows/backend-production-deploy.yml', 'utf8');
+  const expected = stepBlock(production, 'Install pinned Doppler CLI');
+  for (const workflow of [deploy, rollback]) {
+    assert.equal(stepBlock(workflow, 'Install pinned Doppler CLI'), expected);
+    assert.match(workflow, /DOPPLER_VERSION: 3\.76\.1/);
+    assert.match(workflow, /DOPPLER_SHA256: e35230bd21fdbd7e41ddcb24672ec61cecefdb22de244d0216ea6b59853f63f2/);
+    assert.match(workflow, /sha256sum --check/);
+    assert.match(workflow, /GITHUB_PATH/);
+    assert.doesNotMatch(workflow, /cli\.doppler\.com\/install\.sh/);
+  }
+});
+
+test('rollback installs backend dependencies and uses the locked wrangler for the optional worker deletion', () => {
+  assert.match(rollback, /- name: Install backend dependencies/);
+  assert.match(rollback, /working-directory: backend/);
+  assert.match(rollback, /run: npm ci/);
+  assert.match(rollback, /npx --no-install wrangler delete --name astrology-ssv-transition --force/);
+  assert.doesNotMatch(rollback, /run: npx wrangler delete/);
+  const npmCi = rollback.indexOf('run: npm ci');
+  const wranglerDelete = rollback.indexOf('npx --no-install wrangler delete');
+  assert.ok(npmCi >= 0, 'Missing npm ci step');
+  assert.ok(wranglerDelete >= 0, 'Missing locked wrangler delete');
+  assert.ok(npmCi < wranglerDelete, 'npm ci must precede the locked wrangler delete');
+  const deleteStepStart = rollback.indexOf('- name: Optionally delete transition Worker');
+  assert.ok(deleteStepStart >= 0, 'Missing optional worker deletion step');
+  const deleteStep = rollback.slice(deleteStepStart, rollback.indexOf('- name: Publish rollback evidence', deleteStepStart));
+  assert.match(deleteStep, /if: inputs\.delete_worker == true/);
+  assert.match(deleteStep, /working-directory: backend/);
+  assert.match(deleteStep, /npx --no-install wrangler delete --name astrology-ssv-transition --force/);
 });
