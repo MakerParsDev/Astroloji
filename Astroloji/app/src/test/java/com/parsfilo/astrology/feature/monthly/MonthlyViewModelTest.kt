@@ -21,6 +21,7 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -81,62 +82,75 @@ class MonthlyViewModelTest {
         )
     }
 
+    private fun TestScope.createViewModelAndSettle(
+        sign: String? = null,
+    ): MonthlyViewModel {
+        val viewModel = createViewModel(sign)
+        advanceUntilIdle()
+        return viewModel
+    }
+
+    private fun TestScope.createViewModelAndRefresh(
+        sign: String? = null,
+    ): MonthlyViewModel {
+        val viewModel = createViewModelAndSettle(sign = sign)
+        viewModel.onEvent(MonthlyUiEvent.Refresh)
+        advanceUntilIdle()
+        return viewModel
+    }
+
+    private fun verifyGetMonthlyCall(
+        sign: String,
+        language: String,
+        forceRefresh: Boolean,
+    ) {
+        coVerify(exactly = 1) {
+            contentRepository.getMonthly(sign, language, TimeUtils.monthIdentifier(), forceRefresh)
+        }
+    }
+
+    private fun verifyMonthlyViewed(
+        sign: String,
+        expectedTimes: Int = 1,
+    ) {
+        coVerify(exactly = expectedTimes) {
+            analyticsRepository.track(
+                AnalyticsEvents.MONTHLY_VIEWED,
+                mapOf("sign" to sign),
+            )
+        }
+    }
+
     @Test
     fun `uses sign argument and prefs language for monthly content and analytics`() =
         runTest {
             val monthly = monthly(sign = "leo", language = "en")
-            stubEnvironment(
-                selectedSign = "aries",
-                language = "en",
-                showBannerAds = true,
-                canShowBannerAds = true,
-            )
+            stubEnvironment(language = "en", showBannerAds = true, canShowBannerAds = true)
             stubMonthlyResult(AppResult.Success(monthly))
 
-            val viewModel = createViewModel(sign = "leo")
-            advanceUntilIdle()
+            val viewModel = createViewModelAndSettle(sign = "leo")
 
             assertThat(viewModel.state.value.monthly).isEqualTo(monthly)
             assertThat(viewModel.state.value.showBannerAd).isTrue()
             assertThat(viewModel.state.value.isLoading).isFalse()
             assertThat(viewModel.state.value.error).isNull()
-            coVerify(exactly = 1) {
-                contentRepository.getMonthly("leo", "en", TimeUtils.monthIdentifier(), false)
-            }
-            coVerify(exactly = 1) {
-                analyticsRepository.track(
-                    AnalyticsEvents.MONTHLY_VIEWED,
-                    mapOf("sign" to "leo"),
-                )
-            }
+            verifyGetMonthlyCall(sign = "leo", language = "en", forceRefresh = false)
+            verifyMonthlyViewed(sign = "leo")
         }
 
     @Test
     fun `falls back to selected preference sign when saved state has no sign`() =
         runTest {
             val monthly = monthly(sign = "pisces", language = "tr")
-            stubEnvironment(
-                selectedSign = "pisces",
-                language = "tr",
-                showBannerAds = false,
-                canShowBannerAds = true,
-            )
+            stubEnvironment(selectedSign = "pisces", canShowBannerAds = true)
             stubMonthlyResult(AppResult.Success(monthly))
 
-            val viewModel = createViewModel()
-            advanceUntilIdle()
+            val viewModel = createViewModelAndSettle()
 
             assertThat(viewModel.state.value.monthly).isEqualTo(monthly)
             assertThat(viewModel.state.value.showBannerAd).isFalse()
-            coVerify(exactly = 1) {
-                contentRepository.getMonthly("pisces", "tr", TimeUtils.monthIdentifier(), false)
-            }
-            coVerify(exactly = 1) {
-                analyticsRepository.track(
-                    AnalyticsEvents.MONTHLY_VIEWED,
-                    mapOf("sign" to "pisces"),
-                )
-            }
+            verifyGetMonthlyCall(sign = "pisces", language = "tr", forceRefresh = false)
+            verifyMonthlyViewed(sign = "pisces")
         }
 
     @Test
@@ -152,16 +166,10 @@ class MonthlyViewModelTest {
 
             for ((showBannerAds, canShowBannerAds, expected) in cases) {
                 val monthly = monthly(sign = "aries", language = "tr")
-                stubEnvironment(
-                    selectedSign = "aries",
-                    language = "tr",
-                    showBannerAds = showBannerAds,
-                    canShowBannerAds = canShowBannerAds,
-                )
+                stubEnvironment(showBannerAds = showBannerAds, canShowBannerAds = canShowBannerAds)
                 stubMonthlyResult(AppResult.Success(monthly))
 
-                val viewModel = createViewModel(sign = "aries")
-                advanceUntilIdle()
+                val viewModel = createViewModelAndSettle(sign = "aries")
 
                 assertThat(viewModel.state.value.showBannerAd).isEqualTo(expected)
             }
@@ -225,9 +233,7 @@ class MonthlyViewModelTest {
             assertThat(viewModel.state.value.isLoading).isFalse()
             assertThat(viewModel.state.value.isRefreshing).isFalse()
             assertThat(viewModel.state.value.monthly).isEqualTo(refreshed)
-            coVerify(exactly = 1) {
-                contentRepository.getMonthly("aries", "tr", TimeUtils.monthIdentifier(), true)
-            }
+            verifyGetMonthlyCall(sign = "aries", language = "tr", forceRefresh = true)
         }
 
     @Test
@@ -240,10 +246,7 @@ class MonthlyViewModelTest {
                 AppResult.Error(AppException.NetworkException("Baglanti hatasi")),
             )
 
-            val viewModel = createViewModel(sign = "aries")
-            advanceUntilIdle()
-            viewModel.onEvent(MonthlyUiEvent.Refresh)
-            advanceUntilIdle()
+            val viewModel = createViewModelAndRefresh(sign = "aries")
 
             assertThat(viewModel.state.value.monthly).isEqualTo(initial)
             assertThat(viewModel.state.value.error).isEqualTo("Baglanti hatasi")
@@ -257,16 +260,10 @@ class MonthlyViewModelTest {
             stubEnvironment()
             stubMonthlyResult(AppResult.Loading)
 
-            val viewModel = createViewModel(sign = "aries")
-            advanceUntilIdle()
+            val viewModel = createViewModelAndSettle(sign = "aries")
 
             assertThat(viewModel.state.value).isEqualTo(MonthlyUiState())
-            coVerify(exactly = 1) {
-                analyticsRepository.track(
-                    AnalyticsEvents.MONTHLY_VIEWED,
-                    mapOf("sign" to "aries"),
-                )
-            }
+            verifyMonthlyViewed(sign = "aries")
         }
 
     @Test
@@ -279,10 +276,7 @@ class MonthlyViewModelTest {
                 AppResult.Loading,
             )
 
-            val viewModel = createViewModel(sign = "aries")
-            advanceUntilIdle()
-            viewModel.onEvent(MonthlyUiEvent.Refresh)
-            advanceUntilIdle()
+            val viewModel = createViewModelAndRefresh(sign = "aries")
 
             assertThat(viewModel.state.value.monthly).isEqualTo(initial)
             assertThat(viewModel.state.value.error).isNull()
@@ -297,17 +291,11 @@ class MonthlyViewModelTest {
             stubEnvironment()
             stubMonthlyResult(AppResult.Success(monthly))
 
-            val viewModel = createViewModel(sign = "aries")
-            advanceUntilIdle()
+            val viewModel = createViewModelAndSettle(sign = "aries")
             viewModel.onEvent(MonthlyUiEvent.Refresh)
             advanceUntilIdle()
 
-            coVerify(exactly = 2) {
-                analyticsRepository.track(
-                    AnalyticsEvents.MONTHLY_VIEWED,
-                    mapOf("sign" to "aries"),
-                )
-            }
+            verifyMonthlyViewed(sign = "aries", expectedTimes = 2)
         }
 
     private fun monthly(
