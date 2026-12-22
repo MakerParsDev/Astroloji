@@ -85,13 +85,10 @@ fun ChatScreen(
                     )
                     PremiumGoldButton(text = stringResource(R.string.reading_get_credits_cta), onClick = onOpenCredits)
                 }
+            } else if (uiState.dailyLimitReached) {
+                ChatErrorText(stringResource(R.string.daily_limit_reached), MaterialTheme.typography.bodyMedium)
             } else if (uiState.error != null) {
-                Text(
-                    text = uiState.error.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
+                ChatErrorText(uiState.error.orEmpty(), MaterialTheme.typography.bodySmall)
             }
             ChatInputBar(
                 input = uiState.input,
@@ -101,6 +98,19 @@ fun ChatScreen(
             )
         }
     }
+}
+
+@Composable
+private fun ChatErrorText(
+    text: String,
+    style: androidx.compose.ui.text.TextStyle,
+) {
+    Text(
+        text = text,
+        style = style,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.padding(horizontal = 16.dp),
+    )
 }
 
 @Composable

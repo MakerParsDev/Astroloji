@@ -212,6 +212,7 @@
     <string name="chat_title">Consultation IA</string>
     <string name="chat_input_placeholder">Posez une question sur votre thème…</string>
     <string name="chat_send_cta">Envoyer</string>
+    <string name="daily_limit_reached">Vous avez atteint votre limite aujourd\'hui. Vous pouvez continuer demain. Aucun crédit n\'a été débité.</string>
     <string name="onboarding_error_missing_sign">Choisissez une date de naissance ou un signe pour continuer.</string>
     <string name="session_error_open_failed_after_register">Inscription terminée, mais la session n\'a pas pu être ouverte.</string>
     <string name="notification_channel_daily_name">Horoscope du jour</string>

@@ -48,6 +48,12 @@ sealed class AppException(
 
     class PremiumRequiredException : AppException("This content requires premium access.")
 
+    open class DailyLimitException(
+        message: String = "You've reached today's daily AI limit. You can continue tomorrow. No credits were deducted.",
+    ) : AppException(message)
+
+    class DailyLimitReachedException : DailyLimitException()
+
     class BillingException(
         message: String,
         val reason: BillingFailureReason = BillingFailureReason.UNKNOWN,

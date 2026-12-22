@@ -132,6 +132,7 @@ describe('generateChatReply', () => {
 
     expect(result.reply).toBe('Your rising sign shapes first impressions.');
     expect(result.attempts).toEqual([]);
+    expect(result.budgetExceeded).toBe(false);
   });
 
   it('treats an empty reply as a failure rather than sending a blank message', async () => {
@@ -141,6 +142,7 @@ describe('generateChatReply', () => {
 
     expect(result.reply).toBeNull();
     expect(result.attempts).toEqual([{ providerId: 'stub', error: 'Model response was empty.' }]);
+    expect(result.budgetExceeded).toBe(false);
   });
 
   it('returns null with router attempts when every provider fails', async () => {
@@ -150,6 +152,7 @@ describe('generateChatReply', () => {
 
     expect(result.reply).toBeNull();
     expect(result.attempts).toEqual([{ providerId: 'stub', error: 'stub failed' }]);
+    expect(result.budgetExceeded).toBe(false);
   });
 });
 
@@ -170,7 +173,7 @@ describe('generateChatReply budget', () => {
 
     const result = await generateChatReply([provider], baseInput, context);
 
-    expect(result).toEqual({ reply: null, attempts: [] });
+    expect(result).toEqual({ reply: null, attempts: [], budgetExceeded: true });
     expect(provider.generate).not.toHaveBeenCalled();
   });
 

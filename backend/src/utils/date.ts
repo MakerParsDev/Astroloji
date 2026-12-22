@@ -2,6 +2,11 @@ export function getDateIdentifier(date: Date = new Date()): string {
   return date.toISOString().slice(0, 10);
 }
 
+export function getSecondsUntilNextUtcMidnight(date: Date = new Date()): number {
+  const nextMidnightMs = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
+  return Math.max(1, Math.ceil((nextMidnightMs - date.getTime()) / 1_000));
+}
+
 export function getLocalDateIdentifier(utcOffset: number, date: Date = new Date()): string {
   return getDateIdentifier(new Date(date.getTime() + utcOffset * 3_600_000));
 }

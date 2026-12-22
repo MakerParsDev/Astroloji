@@ -7,7 +7,7 @@ import { enforceStrictRateLimit, mapStrictRateLimitResult } from '@/services/rat
 import { buildChartFingerprint, deriveChartReadingSummary } from '@/services/chartReadingSummary';
 import { getCreditBalance, spendCreditsOnce } from '@/services/credits';
 import type { AppBindings } from '@/types';
-import { getDateIdentifier } from '@/utils/date';
+import { getDateIdentifier, getSecondsUntilNextUtcMidnight } from '@/utils/date';
 import { validateDeepReadingBody } from '@/utils/validators';
 import { getDecryptedBirthData } from '@/workers/birthData';
 
@@ -16,8 +16,13 @@ const READING_RATE_LIMIT = 5;
 const READING_RATE_WINDOW_SECONDS = 3600;
 const CHARGED_READING_VERSION = 'credit-v2';
 
-function jsonError(status: number, code: string, message: string) {
-  return Response.json({ error: { code, message } }, { status });
+function jsonError(
+  status: number,
+  code: string,
+  message: string,
+  headers?: Record<string, string>
+) {
+  return Response.json({ error: { code, message } }, { status, headers });
 }
 
 function storedDeepReadingKey(userId: string, chartFingerprint: string): string {
@@ -98,14 +103,23 @@ export function registerReadingRoutes(app: Hono<AppBindings>): void {
     });
 
     const providers = buildReadingProviderChain(c.env);
-    const { text } = await generateDeepReading(
+    const now = new Date();
+    const { text, budgetExceeded } = await generateDeepReading(
       providers,
       {
         chart: deriveChartReadingSummary(chart),
         language: body.language
       },
-      { env: c.env, userId: auth.userId, dateKey: getDateIdentifier() }
+      { env: c.env, userId: auth.userId, dateKey: getDateIdentifier(now) }
     );
+    if (budgetExceeded) {
+      return jsonError(
+        429,
+        'DAILY_LIMIT_REACHED',
+        'You reached your daily AI limit. You can continue after UTC midnight.',
+        { 'retry-after': String(getSecondsUntilNextUtcMidnight(now)) }
+      );
+    }
     if (!text) {
       return jsonError(
         503,

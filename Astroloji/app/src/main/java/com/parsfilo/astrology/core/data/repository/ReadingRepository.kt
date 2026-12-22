@@ -6,6 +6,7 @@ import com.parsfilo.astrology.core.data.remote.ChatMessageResponse
 import com.parsfilo.astrology.core.data.remote.ChatTurnPayload
 import com.parsfilo.astrology.core.data.remote.DeepReadingRequest
 import com.parsfilo.astrology.core.data.remote.DeepReadingResponse
+import com.parsfilo.astrology.core.data.remote.ErrorEnvelope
 import com.parsfilo.astrology.core.data.session.AuthenticatedRequestExecutor
 import com.parsfilo.astrology.core.util.AppException
 import com.parsfilo.astrology.core.util.AppResult
@@ -13,6 +14,8 @@ import com.parsfilo.astrology.core.util.DispatchersProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 import retrofit2.Response
 import java.io.IOException
 import javax.inject.Inject
@@ -31,6 +34,7 @@ class ReadingRepository
         private val sessionRepository: SessionRepository,
         private val requestExecutor: AuthenticatedRequestExecutor,
         private val dispatchers: DispatchersProvider,
+        private val json: Json = Json { ignoreUnknownKeys = true },
     ) {
         suspend fun getDeepReading(language: String): AppResult<DeepReadingResponse> =
             withContext(dispatchers.io) {
@@ -75,6 +79,9 @@ class ReadingRepository
                         onUnauthorizedAfterRetry = sessionRepository::invalidateSession,
                     )
                 when {
+                    response.code() == HTTP_TOO_MANY_REQUESTS &&
+                        response.errorCode() == DAILY_LIMIT_REACHED_CODE ->
+                        AppResult.Error(AppException.DailyLimitReachedException())
                     response.code() == HTTP_UNAUTHORIZED ->
                         AppResult.Error(AppException.UnauthorizedException())
                     response.code() == HTTP_PAYMENT_REQUIRED ->
@@ -100,9 +107,17 @@ class ReadingRepository
                 AppResult.Error(AppException.NetworkException("$failureMessage (invalid response).", exception))
             }
 
+        private fun Response<*>.errorCode(): String? =
+            runCatching {
+                val raw = errorBody()?.string().orEmpty()
+                json.decodeFromString<ErrorEnvelope>(raw).error.code
+            }.getOrNull()
+
         private companion object {
             const val HTTP_UNAUTHORIZED = 401
             const val HTTP_PAYMENT_REQUIRED = 402
             const val HTTP_BAD_REQUEST = 400
+            const val HTTP_TOO_MANY_REQUESTS = 429
+            const val DAILY_LIMIT_REACHED_CODE = "DAILY_LIMIT_REACHED"
         }
     }

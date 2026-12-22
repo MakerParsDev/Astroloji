@@ -13,6 +13,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Test
 import retrofit2.Response
@@ -97,4 +98,66 @@ class ReadingRepositoryTest {
             assertThat((result as AppResult.Error).exception)
                 .isInstanceOf(AppException.UnauthorizedException::class.java)
         }
+
+    @Test
+    fun `daily limit 429 returns the dedicated daily limit exception for both AI endpoints`() =
+        runTest {
+            coEvery { api.getDeepReading(any()) } returns
+                Response.error(429, dailyLimitBody.toResponseBody("application/json".toMediaType()))
+            coEvery { api.sendChatMessage(any()) } returns
+                Response.error(429, dailyLimitBody.toResponseBody("application/json".toMediaType()))
+
+            val reading = repository.getDeepReading("en")
+            val chat = repository.sendChatMessage("en", "hi", emptyList())
+
+            val readingError = (reading as AppResult.Error).exception
+            val chatError = (chat as AppResult.Error).exception
+            assertThat(readingError).isInstanceOf(AppException.DailyLimitReachedException::class.java)
+            assertThat(readingError).isInstanceOf(AppException.DailyLimitException::class.java)
+            assertThat(chatError).isInstanceOf(AppException.DailyLimitReachedException::class.java)
+        }
+
+    @Test
+    fun `other 429 responses remain network errors`() =
+        runTest {
+            coEvery { api.getDeepReading(any()) } returns
+                Response.error(
+                    429,
+                    """{"error":{"code":"RATE_LIMITED","message":"Too many requests."}}"""
+                        .toResponseBody("application/json".toMediaType()),
+                )
+
+            val result = repository.getDeepReading("en")
+
+            assertThat((result as AppResult.Error).exception)
+                .isInstanceOf(AppException.NetworkException::class.java)
+        }
+
+    @Test
+    fun `malformed daily limit error bodies fall back to a network error without crashing`() =
+        runTest {
+            coEvery { api.sendChatMessage(any()) } returns
+                Response.error(429, "not-json".toResponseBody("application/json".toMediaType()))
+
+            val result = repository.sendChatMessage("en", "hi", emptyList())
+
+            assertThat(result).isInstanceOf(AppResult.Error::class.java)
+            assertThat((result as AppResult.Error).exception)
+                .isInstanceOf(AppException.NetworkException::class.java)
+        }
+
+    @Test
+    fun `non-429 responses carrying the daily limit code are not treated as the daily limit`() =
+        runTest {
+            coEvery { api.getDeepReading(any()) } returns
+                Response.error(503, dailyLimitBody.toResponseBody("application/json".toMediaType()))
+
+            val result = repository.getDeepReading("en")
+
+            assertThat((result as AppResult.Error).exception)
+                .isInstanceOf(AppException.NetworkException::class.java)
+        }
+
+    private val dailyLimitBody =
+        """{"error":{"code":"DAILY_LIMIT_REACHED","message":"You reached your daily AI limit."}}"""
 }

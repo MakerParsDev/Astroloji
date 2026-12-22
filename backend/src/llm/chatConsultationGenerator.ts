@@ -103,9 +103,11 @@ export interface ChatConsultationAttempt {
 }
 
 export interface ChatConsultationResult {
-  /** Null when the provider chain was exhausted. */
+  /** Null when the provider chain was exhausted or the daily budget was reached. */
   reply: string | null;
   attempts: ChatConsultationAttempt[];
+  /** True when the request was rejected before any provider call by the daily token budget. */
+  budgetExceeded: boolean;
 }
 
 export async function generateChatReply(
@@ -118,7 +120,7 @@ export async function generateChatReply(
       dailyTokenLimit: DAILY_LLM_TOKEN_LIMIT
     });
     if (!budgetCheck.allowed) {
-      return { reply: null, attempts: [] };
+      return { reply: null, attempts: [], budgetExceeded: true };
     }
   }
 
@@ -126,16 +128,17 @@ export async function generateChatReply(
     ? await routeLlmGenerateForUser(budget.env, providers, budget.userId, budget.dateKey, buildChatConsultationPrompt(input))
     : await routeLlmGenerate(providers, buildChatConsultationPrompt(input));
   if (!routed.result) {
-    return { reply: null, attempts: routed.attempts };
+    return { reply: null, attempts: routed.attempts, budgetExceeded: false };
   }
 
   const reply = routed.result.text.trim();
   if (reply.length === 0) {
     return {
       reply: null,
-      attempts: [...routed.attempts, { providerId: routed.result.providerId, error: 'Model response was empty.' }]
+      attempts: [...routed.attempts, { providerId: routed.result.providerId, error: 'Model response was empty.' }],
+      budgetExceeded: false
     };
   }
 
-  return { reply, attempts: routed.attempts };
+  return { reply, attempts: routed.attempts, budgetExceeded: false };
 }

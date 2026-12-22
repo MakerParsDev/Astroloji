@@ -212,6 +212,7 @@
     <string name="chat_title">Consulta con IA</string>
     <string name="chat_input_placeholder">Pregunta sobre tu carta…</string>
     <string name="chat_send_cta">Enviar</string>
+    <string name="daily_limit_reached">Has alcanzado tu límite de hoy. Puedes continuar mañana. No se descontaron créditos.</string>
     <string name="onboarding_error_missing_sign">Elige una fecha de nacimiento o un signo para continuar.</string>
     <string name="session_error_open_failed_after_register">Registro completado, pero no se pudo abrir la sesión.</string>
     <string name="notification_channel_daily_name">Horóscopo Diario</string>

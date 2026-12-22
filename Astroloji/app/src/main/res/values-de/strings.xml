@@ -205,6 +205,7 @@
     <string name="chat_title">KI-Beratung</string>
     <string name="chat_input_placeholder">Fragen Sie zu Ihrem Horoskop…</string>
     <string name="chat_send_cta">Senden</string>
+    <string name="daily_limit_reached">Du hast dein heutiges Limit erreicht. Morgen kannst du weitermachen. Es wurden keine Credits abgezogen.</string>
     <string name="onboarding_error_missing_sign">Wähle ein Geburtsdatum oder ein Sternzeichen, um fortzufahren.</string>
     <string name="session_error_open_failed_after_register">Registrierung abgeschlossen, aber die Sitzung konnte nicht geöffnet werden.</string>
     <string name="notification_channel_daily_name">Tägliches Horoskop</string>

@@ -26,6 +26,7 @@ data class ChatUiState(
     val isSending: Boolean = false,
     val error: String? = null,
     val insufficientCredits: Boolean = false,
+    val dailyLimitReached: Boolean = false,
     val balance: Int? = null,
 )
 
@@ -54,7 +55,8 @@ class ChatViewModel
             when (event) {
                 is ChatUiEvent.InputChanged -> _uiState.update { it.copy(input = event.value) }
                 ChatUiEvent.Send -> send()
-                ChatUiEvent.DismissError -> _uiState.update { it.copy(error = null, insufficientCredits = false) }
+                ChatUiEvent.DismissError ->
+                    _uiState.update { it.copy(error = null, insufficientCredits = false, dailyLimitReached = false) }
             }
         }
 
@@ -67,6 +69,7 @@ class ChatViewModel
                     isSending = true,
                     error = null,
                     insufficientCredits = false,
+                    dailyLimitReached = false,
                     input = "",
                     messages = it.messages + ChatTurn(role = "user", content = message),
                 )
@@ -86,11 +89,13 @@ class ChatViewModel
                     }
                     is AppResult.Error -> {
                         val insufficientCredits = result.exception is AppException.BillingException
+                        val dailyLimitReached = result.exception is AppException.DailyLimitException
                         _uiState.update {
                             it.copy(
                                 isSending = false,
                                 error = result.exception.message,
                                 insufficientCredits = insufficientCredits,
+                                dailyLimitReached = dailyLimitReached,
                                 input = message,
                                 messages = it.messages.dropLast(1),
                             )

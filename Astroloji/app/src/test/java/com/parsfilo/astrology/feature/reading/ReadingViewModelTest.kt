@@ -109,4 +109,22 @@ class ReadingViewModelTest {
 
             coVerify(exactly = 2) { readingRepository.getDeepReading("en") }
         }
+
+    @Test
+    fun `daily limit failure flags the state without insufficient credits or spending analytics`() =
+        runTest {
+            stubDependencies()
+            coEvery { readingRepository.getDeepReading("en") } returns
+                AppResult.Error(AppException.DailyLimitReachedException())
+
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            assertThat(viewModel.uiState.value.dailyLimitReached).isTrue()
+            assertThat(viewModel.uiState.value.insufficientCredits).isFalse()
+            assertThat(viewModel.uiState.value.error).isNotEmpty()
+            coVerify(exactly = 0) {
+                analyticsRepository.track(AnalyticsEvents.CREDIT_SPENT, any())
+            }
+        }
 }

@@ -106,6 +106,7 @@ describe('generateDeepReading', () => {
 
     expect(result.text).toBe(longEnoughText.trim());
     expect(result.attempts).toEqual([]);
+    expect(result.budgetExceeded).toBe(false);
   });
 
   it('rejects a suspiciously short response instead of serving a low-quality reading', async () => {
@@ -115,6 +116,7 @@ describe('generateDeepReading', () => {
 
     expect(result.text).toBeNull();
     expect(result.attempts).toEqual([{ providerId: 'stub', error: 'Model response was too short.' }]);
+    expect(result.budgetExceeded).toBe(false);
   });
 
   it('returns null with the router attempts when every provider fails', async () => {
@@ -124,6 +126,7 @@ describe('generateDeepReading', () => {
 
     expect(result.text).toBeNull();
     expect(result.attempts).toEqual([{ providerId: 'stub', error: 'stub failed' }]);
+    expect(result.budgetExceeded).toBe(false);
   });
 });
 
@@ -146,7 +149,7 @@ describe('generateDeepReading budget', () => {
 
     const result = await generateDeepReading([provider], { chart, language: 'en' }, context);
 
-    expect(result).toEqual({ text: null, attempts: [] });
+    expect(result).toEqual({ text: null, attempts: [], budgetExceeded: true });
     expect(provider.generate).not.toHaveBeenCalled();
   });
 

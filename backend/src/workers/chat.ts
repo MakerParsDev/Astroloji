@@ -7,7 +7,7 @@ import { enforceStrictRateLimit, mapStrictRateLimitResult } from '@/services/rat
 import { deriveChartReadingSummary } from '@/services/chartReadingSummary';
 import { getCreditBalance, spendCredits } from '@/services/credits';
 import type { AppBindings } from '@/types';
-import { getDateIdentifier } from '@/utils/date';
+import { getDateIdentifier, getSecondsUntilNextUtcMidnight } from '@/utils/date';
 import { validateChatMessageBody } from '@/utils/validators';
 import { getDecryptedBirthData } from '@/workers/birthData';
 
@@ -15,8 +15,13 @@ const CHAT_MESSAGE_CREDIT_COST = 5;
 const CHAT_RATE_LIMIT = 30;
 const CHAT_RATE_WINDOW_SECONDS = 3600;
 
-function jsonError(status: number, code: string, message: string) {
-  return Response.json({ error: { code, message } }, { status });
+function jsonError(
+  status: number,
+  code: string,
+  message: string,
+  headers?: Record<string, string>
+) {
+  return Response.json({ error: { code, message } }, { status, headers });
 }
 
 export function registerChatRoutes(app: Hono<AppBindings>): void {
@@ -50,7 +55,8 @@ export function registerChatRoutes(app: Hono<AppBindings>): void {
     });
 
     const providers = buildReadingProviderChain(c.env);
-    const { reply } = await generateChatReply(
+    const now = new Date();
+    const { reply, budgetExceeded } = await generateChatReply(
       providers,
       {
         chart: deriveChartReadingSummary(chart),
@@ -58,8 +64,16 @@ export function registerChatRoutes(app: Hono<AppBindings>): void {
         history: body.history,
         message: body.message
       },
-      { env: c.env, userId, dateKey: getDateIdentifier() }
+      { env: c.env, userId, dateKey: getDateIdentifier(now) }
     );
+    if (budgetExceeded) {
+      return jsonError(
+        429,
+        'DAILY_LIMIT_REACHED',
+        'You reached your daily AI limit. You can continue after UTC midnight.',
+        { 'retry-after': String(getSecondsUntilNextUtcMidnight(now)) }
+      );
+    }
     if (!reply) {
       return jsonError(503, 'CHAT_UNAVAILABLE', 'The consultation is unavailable right now. Try again shortly.');
     }
