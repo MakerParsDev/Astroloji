@@ -38,19 +38,62 @@ class MonthlyViewModelTest {
     private val remoteConfigRepository = mockk<RemoteConfigRepository>()
     private val adEligibilityChecker = mockk<AdEligibilityChecker>()
 
+    private fun stubEnvironment(
+        selectedSign: String = "aries",
+        language: String = "tr",
+        showBannerAds: Boolean = false,
+        canShowBannerAds: Boolean = false,
+    ) {
+        coEvery { preferencesRepository.current() } returns
+            UserPreferences(selectedSign = selectedSign, language = language)
+        coEvery { remoteConfigRepository.fetchFlags() } returns RemoteFlags(showBannerAds = showBannerAds)
+        coEvery { adEligibilityChecker.canShowBannerAds() } returns canShowBannerAds
+        coJustRun { analyticsRepository.track(any(), any()) }
+    }
+
+    private fun stubMonthlyResult(result: AppResult<MonthlyHoroscope>) {
+        coEvery { contentRepository.getMonthly(any(), any(), any(), any()) } returns result
+    }
+
+    private fun stubSequentialMonthlyResults(vararg results: AppResult<MonthlyHoroscope>) {
+        var index = 0
+        coEvery { contentRepository.getMonthly(any(), any(), any(), any()) } coAnswers {
+            results[index++]
+        }
+    }
+
+    private fun createViewModel(
+        sign: String? = null,
+    ): MonthlyViewModel {
+        val savedStateHandle =
+            if (sign == null) {
+                SavedStateHandle()
+            } else {
+                SavedStateHandle(mapOf("sign" to sign))
+            }
+        return MonthlyViewModel(
+            savedStateHandle = savedStateHandle,
+            contentRepository = contentRepository,
+            preferencesRepository = preferencesRepository,
+            analyticsRepository = analyticsRepository,
+            remoteConfigRepository = remoteConfigRepository,
+            adEligibilityChecker = adEligibilityChecker,
+        )
+    }
+
     @Test
     fun `uses sign argument and prefs language for monthly content and analytics`() =
         runTest {
             val monthly = monthly(sign = "leo", language = "en")
-            coEvery { preferencesRepository.current() } returns
-                UserPreferences(selectedSign = "aries", language = "en")
-            coEvery { remoteConfigRepository.fetchFlags() } returns RemoteFlags(showBannerAds = true)
-            coEvery { adEligibilityChecker.canShowBannerAds() } returns true
-            coJustRun { analyticsRepository.track(any(), any()) }
-            coEvery { contentRepository.getMonthly(any(), any(), any(), any()) } returns
-                AppResult.Success(monthly)
+            stubEnvironment(
+                selectedSign = "aries",
+                language = "en",
+                showBannerAds = true,
+                canShowBannerAds = true,
+            )
+            stubMonthlyResult(AppResult.Success(monthly))
 
-            val viewModel = createViewModel(SavedStateHandle(mapOf("sign" to "leo")))
+            val viewModel = createViewModel(sign = "leo")
             advanceUntilIdle()
 
             assertThat(viewModel.state.value.monthly).isEqualTo(monthly)
@@ -72,15 +115,15 @@ class MonthlyViewModelTest {
     fun `falls back to selected preference sign when saved state has no sign`() =
         runTest {
             val monthly = monthly(sign = "pisces", language = "tr")
-            coEvery { preferencesRepository.current() } returns
-                UserPreferences(selectedSign = "pisces", language = "tr")
-            coEvery { remoteConfigRepository.fetchFlags() } returns RemoteFlags(showBannerAds = false)
-            coEvery { adEligibilityChecker.canShowBannerAds() } returns true
-            coJustRun { analyticsRepository.track(any(), any()) }
-            coEvery { contentRepository.getMonthly(any(), any(), any(), any()) } returns
-                AppResult.Success(monthly)
+            stubEnvironment(
+                selectedSign = "pisces",
+                language = "tr",
+                showBannerAds = false,
+                canShowBannerAds = true,
+            )
+            stubMonthlyResult(AppResult.Success(monthly))
 
-            val viewModel = createViewModel(SavedStateHandle())
+            val viewModel = createViewModel()
             advanceUntilIdle()
 
             assertThat(viewModel.state.value.monthly).isEqualTo(monthly)
@@ -99,12 +142,6 @@ class MonthlyViewModelTest {
     @Test
     fun `shows banner only when remote flag and eligibility both allow it`() =
         runTest {
-            coEvery { preferencesRepository.current() } returns
-                UserPreferences(selectedSign = "aries", language = "tr")
-            coJustRun { analyticsRepository.track(any(), any()) }
-            coEvery { contentRepository.getMonthly(any(), any(), any(), any()) } returns
-                AppResult.Success(monthly(sign = "aries", language = "tr"))
-
             val cases =
                 listOf(
                     Triple(true, true, true),
@@ -113,15 +150,20 @@ class MonthlyViewModelTest {
                     Triple(false, false, false),
                 )
 
-            for (case in cases) {
-                coEvery { remoteConfigRepository.fetchFlags() } returns
-                    RemoteFlags(showBannerAds = case.first)
-                coEvery { adEligibilityChecker.canShowBannerAds() } returns case.second
+            for ((showBannerAds, canShowBannerAds, expected) in cases) {
+                val monthly = monthly(sign = "aries", language = "tr")
+                stubEnvironment(
+                    selectedSign = "aries",
+                    language = "tr",
+                    showBannerAds = showBannerAds,
+                    canShowBannerAds = canShowBannerAds,
+                )
+                stubMonthlyResult(AppResult.Success(monthly))
 
-                val viewModel = createViewModel(SavedStateHandle(mapOf("sign" to "aries")))
+                val viewModel = createViewModel(sign = "aries")
                 advanceUntilIdle()
 
-                assertThat(viewModel.state.value.showBannerAd).isEqualTo(case.third)
+                assertThat(viewModel.state.value.showBannerAd).isEqualTo(expected)
             }
         }
 
@@ -130,17 +172,13 @@ class MonthlyViewModelTest {
         runTest {
             val release = CompletableDeferred<Unit>()
             val monthly = monthly(sign = "aries", language = "tr")
-            coEvery { preferencesRepository.current() } returns
-                UserPreferences(selectedSign = "aries", language = "tr")
-            coEvery { remoteConfigRepository.fetchFlags() } returns RemoteFlags(showBannerAds = false)
-            coEvery { adEligibilityChecker.canShowBannerAds() } returns false
-            coJustRun { analyticsRepository.track(any(), any()) }
+            stubEnvironment()
             coEvery { contentRepository.getMonthly(any(), any(), any(), any()) } coAnswers {
                 release.await()
                 AppResult.Success(monthly)
             }
 
-            val viewModel = createViewModel(SavedStateHandle(mapOf("sign" to "aries")))
+            val viewModel = createViewModel(sign = "aries")
             runCurrent()
 
             assertThat(viewModel.state.value.isLoading).isTrue()
@@ -161,11 +199,7 @@ class MonthlyViewModelTest {
             val refreshed = initial.copy(month = "2026-08", summary = "Yeni aylik ozet")
             val release = CompletableDeferred<Unit>()
             var calls = 0
-            coEvery { preferencesRepository.current() } returns
-                UserPreferences(selectedSign = "aries", language = "tr")
-            coEvery { remoteConfigRepository.fetchFlags() } returns RemoteFlags(showBannerAds = false)
-            coEvery { adEligibilityChecker.canShowBannerAds() } returns false
-            coJustRun { analyticsRepository.track(any(), any()) }
+            stubEnvironment()
             coEvery { contentRepository.getMonthly(any(), any(), any(), any()) } coAnswers {
                 calls += 1
                 if (calls == 1) {
@@ -176,7 +210,7 @@ class MonthlyViewModelTest {
                 }
             }
 
-            val viewModel = createViewModel(SavedStateHandle(mapOf("sign" to "aries")))
+            val viewModel = createViewModel(sign = "aries")
             advanceUntilIdle()
             viewModel.onEvent(MonthlyUiEvent.Refresh)
             runCurrent()
@@ -200,22 +234,13 @@ class MonthlyViewModelTest {
     fun `error surfaces message while preserving existing monthly data`() =
         runTest {
             val initial = monthly(sign = "aries", language = "tr")
-            var calls = 0
-            coEvery { preferencesRepository.current() } returns
-                UserPreferences(selectedSign = "aries", language = "tr")
-            coEvery { remoteConfigRepository.fetchFlags() } returns RemoteFlags(showBannerAds = false)
-            coEvery { adEligibilityChecker.canShowBannerAds() } returns false
-            coJustRun { analyticsRepository.track(any(), any()) }
-            coEvery { contentRepository.getMonthly(any(), any(), any(), any()) } coAnswers {
-                calls += 1
-                if (calls == 1) {
-                    AppResult.Success(initial)
-                } else {
-                    AppResult.Error(AppException.NetworkException("Baglanti hatasi"))
-                }
-            }
+            stubEnvironment()
+            stubSequentialMonthlyResults(
+                AppResult.Success(initial),
+                AppResult.Error(AppException.NetworkException("Baglanti hatasi")),
+            )
 
-            val viewModel = createViewModel(SavedStateHandle(mapOf("sign" to "aries")))
+            val viewModel = createViewModel(sign = "aries")
             advanceUntilIdle()
             viewModel.onEvent(MonthlyUiEvent.Refresh)
             advanceUntilIdle()
@@ -229,15 +254,10 @@ class MonthlyViewModelTest {
     @Test
     fun `loading result leaves state unchanged`() =
         runTest {
-            coEvery { preferencesRepository.current() } returns
-                UserPreferences(selectedSign = "aries", language = "tr")
-            coEvery { remoteConfigRepository.fetchFlags() } returns RemoteFlags(showBannerAds = true)
-            coEvery { adEligibilityChecker.canShowBannerAds() } returns true
-            coJustRun { analyticsRepository.track(any(), any()) }
-            coEvery { contentRepository.getMonthly(any(), any(), any(), any()) } returns
-                AppResult.Loading
+            stubEnvironment()
+            stubMonthlyResult(AppResult.Loading)
 
-            val viewModel = createViewModel(SavedStateHandle(mapOf("sign" to "aries")))
+            val viewModel = createViewModel(sign = "aries")
             advanceUntilIdle()
 
             assertThat(viewModel.state.value).isEqualTo(MonthlyUiState())
@@ -253,18 +273,13 @@ class MonthlyViewModelTest {
     fun `loading result on refresh keeps existing monthly data`() =
         runTest {
             val initial = monthly(sign = "aries", language = "tr")
-            var calls = 0
-            coEvery { preferencesRepository.current() } returns
-                UserPreferences(selectedSign = "aries", language = "tr")
-            coEvery { remoteConfigRepository.fetchFlags() } returns RemoteFlags(showBannerAds = false)
-            coEvery { adEligibilityChecker.canShowBannerAds() } returns false
-            coJustRun { analyticsRepository.track(any(), any()) }
-            coEvery { contentRepository.getMonthly(any(), any(), any(), any()) } coAnswers {
-                calls += 1
-                if (calls == 1) AppResult.Success(initial) else AppResult.Loading
-            }
+            stubEnvironment()
+            stubSequentialMonthlyResults(
+                AppResult.Success(initial),
+                AppResult.Loading,
+            )
 
-            val viewModel = createViewModel(SavedStateHandle(mapOf("sign" to "aries")))
+            val viewModel = createViewModel(sign = "aries")
             advanceUntilIdle()
             viewModel.onEvent(MonthlyUiEvent.Refresh)
             advanceUntilIdle()
@@ -278,15 +293,11 @@ class MonthlyViewModelTest {
     @Test
     fun `tracks monthly viewed on every load`() =
         runTest {
-            coEvery { preferencesRepository.current() } returns
-                UserPreferences(selectedSign = "aries", language = "tr")
-            coEvery { remoteConfigRepository.fetchFlags() } returns RemoteFlags(showBannerAds = false)
-            coEvery { adEligibilityChecker.canShowBannerAds() } returns false
-            coJustRun { analyticsRepository.track(any(), any()) }
-            coEvery { contentRepository.getMonthly(any(), any(), any(), any()) } returns
-                AppResult.Success(monthly(sign = "aries", language = "tr"))
+            val monthly = monthly(sign = "aries", language = "tr")
+            stubEnvironment()
+            stubMonthlyResult(AppResult.Success(monthly))
 
-            val viewModel = createViewModel(SavedStateHandle(mapOf("sign" to "aries")))
+            val viewModel = createViewModel(sign = "aries")
             advanceUntilIdle()
             viewModel.onEvent(MonthlyUiEvent.Refresh)
             advanceUntilIdle()
@@ -298,16 +309,6 @@ class MonthlyViewModelTest {
                 )
             }
         }
-
-    private fun createViewModel(savedStateHandle: SavedStateHandle): MonthlyViewModel =
-        MonthlyViewModel(
-            savedStateHandle = savedStateHandle,
-            contentRepository = contentRepository,
-            preferencesRepository = preferencesRepository,
-            analyticsRepository = analyticsRepository,
-            remoteConfigRepository = remoteConfigRepository,
-            adEligibilityChecker = adEligibilityChecker,
-        )
 
     private fun monthly(
         sign: String,
