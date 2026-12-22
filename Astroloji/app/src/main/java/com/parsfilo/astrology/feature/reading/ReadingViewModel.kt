@@ -22,6 +22,7 @@ data class ReadingUiState(
     val text: String? = null,
     val error: String? = null,
     val insufficientCredits: Boolean = false,
+    val dailyLimitReached: Boolean = false,
 )
 
 sealed interface ReadingUiEvent {
@@ -51,7 +52,9 @@ class ReadingViewModel
 
         private fun load() {
             viewModelScope.launch {
-                _uiState.update { it.copy(isLoading = true, error = null, insufficientCredits = false) }
+                _uiState.update {
+                    it.copy(isLoading = true, error = null, insufficientCredits = false, dailyLimitReached = false)
+                }
                 val language = TimeUtils.normalizeLanguageTag(preferencesRepository.current().language)
                 when (val result = readingRepository.getDeepReading(language)) {
                     is AppResult.Success -> {
@@ -69,11 +72,13 @@ class ReadingViewModel
                     }
                     is AppResult.Error -> {
                         val insufficientCredits = result.exception is AppException.BillingException
+                        val dailyLimitReached = result.exception is AppException.DailyLimitException
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
                                 error = result.exception.message,
                                 insufficientCredits = insufficientCredits,
+                                dailyLimitReached = dailyLimitReached,
                             )
                         }
                     }

@@ -110,9 +110,11 @@ export interface DeepReadingGenerationAttempt {
 }
 
 export interface DeepReadingGenerationResult {
-  /** Null when the provider chain was exhausted or the output failed the minimum-length sanity check. */
+  /** Null when the provider chain was exhausted, the daily budget was reached, or the output failed the minimum-length sanity check. */
   text: string | null;
   attempts: DeepReadingGenerationAttempt[];
+  /** True when the request was rejected before any provider call by the daily token budget. */
+  budgetExceeded: boolean;
 }
 
 export interface LlmUserBudgetContext {
@@ -131,7 +133,7 @@ export async function generateDeepReading(
       dailyTokenLimit: DAILY_LLM_TOKEN_LIMIT
     });
     if (!budgetCheck.allowed) {
-      return { text: null, attempts: [] };
+      return { text: null, attempts: [], budgetExceeded: true };
     }
   }
 
@@ -139,16 +141,17 @@ export async function generateDeepReading(
     ? await routeLlmGenerateForUser(budget.env, providers, budget.userId, budget.dateKey, buildDeepReadingPrompt(input))
     : await routeLlmGenerate(providers, buildDeepReadingPrompt(input));
   if (!routed.result) {
-    return { text: null, attempts: routed.attempts };
+    return { text: null, attempts: routed.attempts, budgetExceeded: false };
   }
 
   const text = routed.result.text.trim();
   if (text.length < MIN_DEEP_READING_LENGTH) {
     return {
       text: null,
-      attempts: [...routed.attempts, { providerId: routed.result.providerId, error: 'Model response was too short.' }]
+      attempts: [...routed.attempts, { providerId: routed.result.providerId, error: 'Model response was too short.' }],
+      budgetExceeded: false
     };
   }
 
-  return { text, attempts: routed.attempts };
+  return { text, attempts: routed.attempts, budgetExceeded: false };
 }

@@ -205,6 +205,7 @@
     <string name="chat_title">AI Consultation</string>
     <string name="chat_input_placeholder">Ask about your chart…</string>
     <string name="chat_send_cta">Send</string>
+    <string name="daily_limit_reached">You\'ve reached today\'s limit. You can continue tomorrow. No credits were deducted.</string>
     <string name="onboarding_error_missing_sign">Choose a birth date or a zodiac sign to continue.</string>
     <string name="session_error_open_failed_after_register">Registration completed, but the session could not be opened.</string>
     <string name="notification_channel_daily_name">Daily Horoscope</string>

@@ -59,6 +59,13 @@ fun ReadingScreen(
                             onClick = onOpenCredits,
                         )
                     }
+                uiState.dailyLimitReached ->
+                    AstrologyCard {
+                        Text(
+                            text = stringResource(R.string.daily_limit_reached),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
                 uiState.error != null ->
                     ErrorState(
                         message = uiState.error.orEmpty(),

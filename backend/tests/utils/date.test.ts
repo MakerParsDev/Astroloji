@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { getLocalDateIdentifier, getMonthIdentifier, getWeekIdentifier, shouldSendNotificationAtUtcHour } from '@/utils/date';
+import {
+  getLocalDateIdentifier,
+  getMonthIdentifier,
+  getSecondsUntilNextUtcMidnight,
+  getWeekIdentifier,
+  shouldSendNotificationAtUtcHour
+} from '@/utils/date';
 
 describe('date utils', () => {
   it('builds ISO week identifiers', () => {
@@ -20,5 +26,11 @@ describe('date utils', () => {
     expect(shouldSendNotificationAtUtcHour(9, 3, 6)).toBe(true);
     expect(shouldSendNotificationAtUtcHour(9, -5, 14)).toBe(true);
     expect(shouldSendNotificationAtUtcHour(9, 3, 7)).toBe(false);
+  });
+
+  it('counts seconds until the next utc midnight and never returns zero', () => {
+    expect(getSecondsUntilNextUtcMidnight(new Date('2026-08-10T15:30:45.000Z'))).toBe(30_555);
+    expect(getSecondsUntilNextUtcMidnight(new Date('2026-08-10T23:59:59.100Z'))).toBe(1);
+    expect(getSecondsUntilNextUtcMidnight(new Date('2026-08-10T00:00:00.000Z'))).toBe(86_400);
   });
 });

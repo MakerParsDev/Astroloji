@@ -96,4 +96,26 @@ class ChatViewModelTest {
             assertThat(viewModel.uiState.value.input).isEqualTo("hi")
             assertThat(viewModel.uiState.value.insufficientCredits).isTrue()
         }
+
+    @Test
+    fun `a daily limit failure keeps the draft and flags the daily limit state`() =
+        runTest {
+            stubDependencies()
+            coEvery { readingRepository.sendChatMessage("en", "hi", emptyList()) } returns
+                AppResult.Error(AppException.DailyLimitReachedException())
+            val viewModel = createViewModel()
+
+            viewModel.onEvent(ChatUiEvent.InputChanged("hi"))
+            viewModel.onEvent(ChatUiEvent.Send)
+            advanceUntilIdle()
+
+            assertThat(viewModel.uiState.value.messages).isEmpty()
+            assertThat(viewModel.uiState.value.input).isEqualTo("hi")
+            assertThat(viewModel.uiState.value.dailyLimitReached).isTrue()
+            assertThat(viewModel.uiState.value.insufficientCredits).isFalse()
+            assertThat(viewModel.uiState.value.error).isNotEmpty()
+            coVerify(exactly = 0) {
+                analyticsRepository.track(AnalyticsEvents.CREDIT_SPENT, any())
+            }
+        }
 }
