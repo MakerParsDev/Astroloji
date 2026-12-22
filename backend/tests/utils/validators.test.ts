@@ -26,6 +26,48 @@ import {
   validateNotificationBody
 } from '@/utils/validators';
 
+import { MAX_CHAT_HISTORY_TURNS } from '@/llm/chatConsultationGenerator';
+import { MOOD_VALUES } from '@/types';
+
+const CHAT_MESSAGE_MAX_LENGTH = 2000;
+const CHAT_TURN_MAX_CONTENT_LENGTH = 2000;
+// The chat schema allows at most MAX_CHAT_HISTORY_TURNS * 2 history turns (24).
+const CHAT_HISTORY_MAX_TURNS = MAX_CHAT_HISTORY_TURNS * 2;
+
+const chatHistoryFromCount = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({ role: 'user', content: `turn ${index}` }));
+
+const transitChartPayload = (natalTimestamp: string, targetTimestamp: string) => ({
+  natal_timestamp: natalTimestamp,
+  natal_time_certainty: 'exact',
+  target_timestamp: targetTimestamp
+});
+
+const personalGuidancePayload = (natalTimestamp: string, targetTimestamp: string) => ({
+  ...transitChartPayload(natalTimestamp, targetTimestamp),
+  language: 'tr'
+});
+
+const expectedChartTimestamps = (
+  natalTimestamp: string,
+  targetTimestamp: string,
+  language?: string
+) => ({
+  natal_timestamp: natalTimestamp,
+  natal_time_certainty: 'exact',
+  target_timestamp: targetTimestamp,
+  ...(language ? { language } : {})
+});
+
+const CHART_TIMESTAMPS = {
+  validNatal: '2024-01-15T10:30:00.000Z',
+  validTarget: '2025-06-20T14:00:00.000Z',
+  unrealNatal: '2026-02-31T12:00:00.000Z',
+  unrealTarget: '2023-02-29T12:00:00.000Z',
+  leapNatal: '2024-02-29T12:00:00.000Z',
+  leapTarget: '2024-02-29T12:00:00.000Z'
+};
+
 describe('validators', () => {
   it.each([
     ['daily', '2026-02-30'],
@@ -329,10 +371,10 @@ describe('validators', () => {
 
     it('accepts valid message with 2000 characters', () => {
       expect(
-        validateChatMessageBody({ message: 'a'.repeat(2000) })
+        validateChatMessageBody({ message: 'a'.repeat(CHAT_MESSAGE_MAX_LENGTH) })
       ).toEqual({
         language: 'tr',
-        message: 'a'.repeat(2000),
+        message: 'a'.repeat(CHAT_MESSAGE_MAX_LENGTH),
         history: [],
       });
     });
@@ -343,7 +385,7 @@ describe('validators', () => {
 
     it('rejects message with 2001 characters', () => {
       expect(() =>
-        validateChatMessageBody({ message: 'a'.repeat(2001) })
+        validateChatMessageBody({ message: 'a'.repeat(CHAT_MESSAGE_MAX_LENGTH + 1) })
       ).toThrow();
     });
 
@@ -352,10 +394,7 @@ describe('validators', () => {
     });
 
     it('accepts history with exactly 24 turns', () => {
-      const history = Array.from({ length: 24 }, (_, i) => ({
-        role: 'user',
-        content: `turn ${i}`,
-      }));
+      const history = chatHistoryFromCount(CHAT_HISTORY_MAX_TURNS);
       expect(
         validateChatMessageBody({ message: 'hi', history })
       ).toEqual({
@@ -366,17 +405,14 @@ describe('validators', () => {
     });
 
     it('rejects history with 25 turns', () => {
-      const history = Array.from({ length: 25 }, (_, i) => ({
-        role: 'user',
-        content: `turn ${i}`,
-      }));
+      const history = chatHistoryFromCount(CHAT_HISTORY_MAX_TURNS + 1);
       expect(() =>
         validateChatMessageBody({ message: 'hi', history })
       ).toThrow();
     });
 
     it('accepts a history turn with exactly 2000 characters of content', () => {
-      const content = 'a'.repeat(2000);
+      const content = 'a'.repeat(CHAT_TURN_MAX_CONTENT_LENGTH);
       expect(
         validateChatMessageBody({
           message: 'hi',
@@ -393,7 +429,7 @@ describe('validators', () => {
       expect(() =>
         validateChatMessageBody({
           message: 'hi',
-          history: [{ role: 'assistant', content: 'a'.repeat(2001) }],
+          history: [{ role: 'assistant', content: 'a'.repeat(CHAT_TURN_MAX_CONTENT_LENGTH + 1) }],
         })
       ).toThrow();
     });
@@ -419,26 +455,9 @@ describe('validators', () => {
 
   describe('validateMoodLogBody', () => {
     it('accepts valid mood values', () => {
-      expect(validateMoodLogBody({ mood: 'great' })).toEqual({
-        mood: 'great',
-        domain: undefined,
-      });
-      expect(validateMoodLogBody({ mood: 'good' })).toEqual({
-        mood: 'good',
-        domain: undefined,
-      });
-      expect(validateMoodLogBody({ mood: 'neutral' })).toEqual({
-        mood: 'neutral',
-        domain: undefined,
-      });
-      expect(validateMoodLogBody({ mood: 'low' })).toEqual({
-        mood: 'low',
-        domain: undefined,
-      });
-      expect(validateMoodLogBody({ mood: 'stressed' })).toEqual({
-        mood: 'stressed',
-        domain: undefined,
-      });
+      for (const mood of MOOD_VALUES) {
+        expect(validateMoodLogBody({ mood })).toEqual({ mood, domain: undefined });
+      }
     });
 
     it('accepts mood with domain', () => {
@@ -463,18 +482,16 @@ describe('validators', () => {
   });
 
   describe('validateRewardClaimBody', () => {
+    const CHALLENGE_ID = '123e4567-e89b-12d3-a456-426614174000';
+
     it('accepts valid challenge_id uuid', () => {
-      expect(
-        validateRewardClaimBody({ challenge_id: '123e4567-e89b-12d3-a456-426614174000' })
-      ).toEqual({
-        challenge_id: '123e4567-e89b-12d3-a456-426614174000',
+      expect(validateRewardClaimBody({ challenge_id: CHALLENGE_ID })).toEqual({
+        challenge_id: CHALLENGE_ID,
       });
     });
 
     it('rejects invalid challenge_id', () => {
-      expect(() =>
-        validateRewardClaimBody({ challenge_id: 'not-uuid' })
-      ).toThrow();
+      expect(() => validateRewardClaimBody({ challenge_id: 'not-uuid' })).toThrow();
       expect(() => validateRewardClaimBody({ challenge_id: '' })).toThrow();
       expect(() =>
         validateRewardClaimBody({
@@ -490,9 +507,7 @@ describe('validators', () => {
 
   describe('validateAcceptInviteBody', () => {
     it('accepts valid invite code (trimmed and uppercased)', () => {
-      expect(
-        validateAcceptInviteBody({ code: '  abcdefgh  ' })
-      ).toEqual({ code: 'ABCDEFGH' });
+      expect(validateAcceptInviteBody({ code: '  abcdefgh  ' })).toEqual({ code: 'ABCDEFGH' });
     });
 
     it('accepts invite code without spaces', () => {
@@ -501,47 +516,41 @@ describe('validators', () => {
 
     it('rejects invite code that is too short after trim/uppercase', () => {
       expect(() => validateAcceptInviteBody({ code: 'ABCDEFG' })).toThrow();
-      expect(() =>
-        validateAcceptInviteBody({ code: '  abcdefg  ' })
-      ).toThrow();
+      expect(() => validateAcceptInviteBody({ code: '  abcdefg  ' })).toThrow();
     });
 
     it('rejects invite code that is too long after trim/uppercase', () => {
       expect(() => validateAcceptInviteBody({ code: 'ABCDEFGHI' })).toThrow();
     });
 
-    it('rejects 8-character invite codes with excluded characters (I, L, O, 0, 1)', () => {
-      expect(() => validateAcceptInviteBody({ code: 'ABCDEFGI' })).toThrow();
-      expect(() => validateAcceptInviteBody({ code: 'ABCDEFGO' })).toThrow();
-      expect(() => validateAcceptInviteBody({ code: 'ABCDEFGL' })).toThrow();
-      expect(() => validateAcceptInviteBody({ code: 'ABCDEFG0' })).toThrow();
-      expect(() => validateAcceptInviteBody({ code: 'ABCDEFG1' })).toThrow();
-    });
+    it.each(['ABCDEFGI', 'ABCDEFGO', 'ABCDEFGL', 'ABCDEFG0', 'ABCDEFG1'])(
+      'rejects 8-character invite code %s',
+      (code) => {
+        expect(() => validateAcceptInviteBody({ code })).toThrow();
+      }
+    );
   });
 
   describe('validateNotificationBody', () => {
+    const expectedNotification = (overrides: Record<string, unknown> = {}) => ({
+      title: 'Hello',
+      body: 'World',
+      data: {},
+      sign: undefined,
+      user_id: undefined,
+      ...overrides
+    });
+
     it('accepts valid notification with title and body', () => {
-      expect(
-        validateNotificationBody({ title: 'Hello', body: 'World' })
-      ).toEqual({
-        title: 'Hello',
-        body: 'World',
-        data: {},
-        sign: undefined,
-        user_id: undefined,
-      });
+      expect(validateNotificationBody({ title: 'Hello', body: 'World' })).toEqual(
+        expectedNotification()
+      );
     });
 
     it('accepts notification with sign', () => {
       expect(
         validateNotificationBody({ title: 'Hello', body: 'World', sign: 'aries' })
-      ).toEqual({
-        title: 'Hello',
-        body: 'World',
-        sign: 'aries',
-        data: {},
-        user_id: undefined,
-      });
+      ).toEqual(expectedNotification({ sign: 'aries' }));
     });
 
     it('rejects notification without title', () => {
@@ -553,22 +562,14 @@ describe('validators', () => {
     });
 
     it('accepts a notification with 1-character title and body', () => {
-      expect(validateNotificationBody({ title: 'H', body: 'W' })).toEqual({
-        title: 'H',
-        body: 'W',
-        data: {},
-        sign: undefined,
-        user_id: undefined,
-      });
+      expect(validateNotificationBody({ title: 'H', body: 'W' })).toEqual(
+        expectedNotification({ title: 'H', body: 'W' })
+      );
     });
 
     it('rejects a notification with an empty title or body', () => {
-      expect(() =>
-        validateNotificationBody({ title: '', body: 'World' })
-      ).toThrow();
-      expect(() =>
-        validateNotificationBody({ title: 'Hello', body: '' })
-      ).toThrow();
+      expect(() => validateNotificationBody({ title: '', body: 'World' })).toThrow();
+      expect(() => validateNotificationBody({ title: 'Hello', body: '' })).toThrow();
     });
 
     it('rejects a notification with a non-uuid user_id or an unknown sign', () => {
@@ -592,85 +593,64 @@ describe('validators', () => {
   describe('validateTransitChartBody', () => {
     it('accepts valid UTC timestamps', () => {
       expect(
-        validateTransitChartBody({
-          natal_timestamp: '2024-01-15T10:30:00.000Z',
-          natal_time_certainty: 'exact',
-          target_timestamp: '2025-06-20T14:00:00.000Z',
-        })
-      ).toEqual({
-        natal_timestamp: '2024-01-15T10:30:00.000Z',
-        natal_time_certainty: 'exact',
-        target_timestamp: '2025-06-20T14:00:00.000Z',
-      });
+        validateTransitChartBody(
+          transitChartPayload(CHART_TIMESTAMPS.validNatal, CHART_TIMESTAMPS.validTarget)
+        )
+      ).toEqual(
+        expectedChartTimestamps(CHART_TIMESTAMPS.validNatal, CHART_TIMESTAMPS.validTarget)
+      );
     });
 
     it('rejects unreal UTC timestamps (e.g., February 31)', () => {
       expect(() =>
-        validateTransitChartBody({
-          natal_timestamp: '2026-02-31T12:00:00.000Z',
-          natal_time_certainty: 'exact',
-          target_timestamp: '2025-06-20T14:00:00.000Z',
-        })
+        validateTransitChartBody(
+          transitChartPayload(CHART_TIMESTAMPS.unrealNatal, CHART_TIMESTAMPS.validTarget)
+        )
       ).toThrow('timestamp must be a real ISO 8601 UTC instant.');
     });
 
     it('rejects an unreal target UTC timestamp while accepting a leap day', () => {
       expect(() =>
-        validateTransitChartBody({
-          natal_timestamp: '2024-02-29T12:00:00.000Z',
-          natal_time_certainty: 'exact',
-          target_timestamp: '2023-02-29T12:00:00.000Z',
-        })
+        validateTransitChartBody(
+          transitChartPayload(CHART_TIMESTAMPS.leapNatal, CHART_TIMESTAMPS.unrealTarget)
+        )
       ).toThrow('timestamp must be a real ISO 8601 UTC instant.');
 
       expect(
-        validateTransitChartBody({
-          natal_timestamp: '2024-02-29T12:00:00.000Z',
-          natal_time_certainty: 'exact',
-          target_timestamp: '2024-02-29T12:00:00.000Z',
-        }).target_timestamp
-      ).toBe('2024-02-29T12:00:00.000Z');
+        validateTransitChartBody(
+          transitChartPayload(CHART_TIMESTAMPS.leapNatal, CHART_TIMESTAMPS.leapTarget)
+        )
+      ).toEqual(
+        expectedChartTimestamps(CHART_TIMESTAMPS.leapNatal, CHART_TIMESTAMPS.leapTarget)
+      );
     });
   });
 
   describe('validateTrackEventBody', () => {
+    const trackEventResult = (eventType: string, eventId?: string, ownerUserId?: string) => ({
+      event_type: eventType,
+      meta: {},
+      event_id: eventId,
+      owner_user_id: ownerUserId,
+    });
+
     it('accepts valid track event with required fields', () => {
       expect(
         validateTrackEventBody({ event_type: 'app_open' })
-      ).toEqual({
-        event_type: 'app_open',
-        meta: {},
-        event_id: undefined,
-        owner_user_id: undefined,
-      });
+      ).toEqual(trackEventResult('app_open'));
     });
 
     it('accepts track event with optional event_id uuid', () => {
+      const eventId = '123e4567-e89b-12d3-a456-426614174000';
       expect(
-        validateTrackEventBody({
-          event_type: 'app_open',
-          event_id: '123e4567-e89b-12d3-a456-426614174000',
-        })
-      ).toEqual({
-        event_type: 'app_open',
-        meta: {},
-        event_id: '123e4567-e89b-12d3-a456-426614174000',
-        owner_user_id: undefined,
-      });
+        validateTrackEventBody({ event_type: 'app_open', event_id: eventId })
+      ).toEqual(trackEventResult('app_open', eventId));
     });
 
     it('accepts track event with optional owner_user_id', () => {
       expect(
-        validateTrackEventBody({
-          event_type: 'app_open',
-          owner_user_id: 'user-123',
-        })
-      ).toEqual({
-        event_type: 'app_open',
-        meta: {},
-        event_id: undefined,
-        owner_user_id: 'user-123',
-      });
+        validateTrackEventBody({ event_type: 'app_open', owner_user_id: 'user-123' })
+      ).toEqual(trackEventResult('app_open', undefined, 'user-123'));
     });
 
     it('rejects track event with empty owner_user_id', () => {
@@ -694,10 +674,8 @@ describe('validators', () => {
     it('accepts track event with owner_user_id of exactly 256 chars', () => {
       const ownerUserId = 'a'.repeat(256);
       expect(
-        validateTrackEventBody({
-          event_type: 'app_open',
-          owner_user_id: ownerUserId,
-        }).owner_user_id
+        validateTrackEventBody({ event_type: 'app_open', owner_user_id: ownerUserId })
+          .owner_user_id
       ).toBe(ownerUserId);
     });
 
@@ -711,9 +689,7 @@ describe('validators', () => {
     });
 
     it('rejects track event with an unknown event_type or a non-uuid event_id', () => {
-      expect(() =>
-        validateTrackEventBody({ event_type: 'unknown_event' })
-      ).toThrow();
+      expect(() => validateTrackEventBody({ event_type: 'unknown_event' })).toThrow();
       expect(() =>
         validateTrackEventBody({
           event_type: 'app_open',
@@ -726,110 +702,77 @@ describe('validators', () => {
   describe('validatePersonalGuidanceBody', () => {
     it('accepts valid UTC timestamps', () => {
       expect(
-        validatePersonalGuidanceBody({
-          natal_timestamp: '2024-01-15T10:30:00.000Z',
-          natal_time_certainty: 'exact',
-          target_timestamp: '2025-06-20T14:00:00.000Z',
-          language: 'tr',
-        })
-      ).toEqual({
-        natal_timestamp: '2024-01-15T10:30:00.000Z',
-        natal_time_certainty: 'exact',
-        target_timestamp: '2025-06-20T14:00:00.000Z',
-        language: 'tr',
-      });
+        validatePersonalGuidanceBody(
+          personalGuidancePayload(CHART_TIMESTAMPS.validNatal, CHART_TIMESTAMPS.validTarget)
+        )
+      ).toEqual(
+        expectedChartTimestamps(CHART_TIMESTAMPS.validNatal, CHART_TIMESTAMPS.validTarget, 'tr')
+      );
     });
 
     it('rejects unreal UTC timestamps (e.g., February 31)', () => {
       expect(() =>
-        validatePersonalGuidanceBody({
-          natal_timestamp: '2026-02-31T12:00:00.000Z',
-          natal_time_certainty: 'exact',
-          target_timestamp: '2025-06-20T14:00:00.000Z',
-          language: 'tr',
-        })
+        validatePersonalGuidanceBody(
+          personalGuidancePayload(CHART_TIMESTAMPS.unrealNatal, CHART_TIMESTAMPS.validTarget)
+        )
       ).toThrow('timestamp must be a real ISO 8601 UTC instant.');
     });
 
     it('rejects an unreal target UTC timestamp while accepting a leap day', () => {
       expect(() =>
-        validatePersonalGuidanceBody({
-          natal_timestamp: '2024-02-29T12:00:00.000Z',
-          natal_time_certainty: 'exact',
-          target_timestamp: '2023-02-29T12:00:00.000Z',
-          language: 'tr',
-        })
+        validatePersonalGuidanceBody(
+          personalGuidancePayload(CHART_TIMESTAMPS.leapNatal, CHART_TIMESTAMPS.unrealTarget)
+        )
       ).toThrow('timestamp must be a real ISO 8601 UTC instant.');
 
       expect(
-        validatePersonalGuidanceBody({
-          natal_timestamp: '2024-02-29T12:00:00.000Z',
-          natal_time_certainty: 'exact',
-          target_timestamp: '2024-02-29T12:00:00.000Z',
-          language: 'tr',
-        }).natal_timestamp
-      ).toBe('2024-02-29T12:00:00.000Z');
+        validatePersonalGuidanceBody(
+          personalGuidancePayload(CHART_TIMESTAMPS.leapNatal, CHART_TIMESTAMPS.leapTarget)
+        )
+      ).toEqual(
+        expectedChartTimestamps(CHART_TIMESTAMPS.leapNatal, CHART_TIMESTAMPS.leapTarget, 'tr')
+      );
     });
 
     it('rejects personal guidance without a language', () => {
       expect(() =>
         validatePersonalGuidanceBody({
-          natal_timestamp: '2024-01-15T10:30:00.000Z',
+          natal_timestamp: CHART_TIMESTAMPS.validNatal,
           natal_time_certainty: 'exact',
-          target_timestamp: '2025-06-20T14:00:00.000Z',
+          target_timestamp: CHART_TIMESTAMPS.validTarget,
         })
       ).toThrow();
     });
   });
 
   describe('parseBooleanFlag', () => {
-    it('returns true for "1"', () => {
-      expect(parseBooleanFlag('1')).toBe(true);
+    it.each([
+      ['1'],
+      ['true'],
+      ['TRUE'],
+      ['True'],
+      ['tRuE'],
+    ])('returns true for %s', (value) => {
+      expect(parseBooleanFlag(value)).toBe(true);
     });
 
-    it('returns true for "true"', () => {
-      expect(parseBooleanFlag('true')).toBe(true);
-    });
-
-    it('returns true for "TRUE" (case insensitive)', () => {
-      expect(parseBooleanFlag('TRUE')).toBe(true);
-    });
-
-    it('returns true for "True" (case insensitive)', () => {
-      expect(parseBooleanFlag('True')).toBe(true);
-    });
-
-    it('returns false for "yes"', () => {
-      expect(parseBooleanFlag('yes')).toBe(false);
-    });
-
-    it('returns false for "Yes" (case insensitive)', () => {
-      expect(parseBooleanFlag('Yes')).toBe(false);
-    });
-
-    it('returns false for "YES" (case insensitive)', () => {
-      expect(parseBooleanFlag('YES')).toBe(false);
-    });
-
-    it('returns false for empty string', () => {
-      expect(parseBooleanFlag('')).toBe(false);
+    it.each([
+      ['yes'],
+      ['Yes'],
+      ['YES'],
+      ['0'],
+      ['false'],
+      ['anything'],
+      [''],
+      [' true'],
+      ['true '],
+      ['1 '],
+    ])('returns false for %s', (value) => {
+      expect(parseBooleanFlag(value)).toBe(false);
     });
 
     it('returns false for undefined', () => {
       expect(parseBooleanFlag(undefined)).toBe(false);
-    });
-
-    it('returns false for other strings', () => {
-      expect(parseBooleanFlag('0')).toBe(false);
-      expect(parseBooleanFlag('false')).toBe(false);
-      expect(parseBooleanFlag('anything')).toBe(false);
-    });
-
-    it('accepts only the exact strings "1" and "true" up to case', () => {
-      expect(parseBooleanFlag('tRuE')).toBe(true);
-      expect(parseBooleanFlag(' true')).toBe(false);
-      expect(parseBooleanFlag('true ')).toBe(false);
-      expect(parseBooleanFlag('1 ')).toBe(false);
     });
   });
 });
