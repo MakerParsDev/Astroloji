@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   keyIdFromName,
@@ -9,6 +10,7 @@ import {
 } from './retire-google-service-account-key.mjs';
 
 const fakePrivateKey = () => `${['-----BEGIN', 'PRIVATE', 'KEY-----'].join(' ')}\nplaceholder\n${['-----END', 'PRIVATE', 'KEY-----'].join(' ')}\n`;
+const retireWorkflow = readFileSync('.github/workflows/retire-play-service-account-key.yml', 'utf8');
 
 test('keyIdFromName extracts a Google IAM key id', () => {
   assert.equal(
@@ -189,4 +191,14 @@ test('retireServiceAccountKey deletes only the requested legacy key and rechecks
   assert.equal(calls[2].url, `https://iam.googleapis.com/v1/${keyName(targetKeyId)}`);
   assert.equal(calls[3].method, 'GET');
   assert.equal(responses.length, 0);
+});
+
+
+test('retire workflow installs the pinned Doppler CLI', () => {
+  assert.match(retireWorkflow, /- name: Install pinned Doppler CLI/);
+  assert.match(retireWorkflow, /DOPPLER_VERSION: 3\.76\.1/);
+  assert.match(retireWorkflow, /DOPPLER_SHA256: e35230bd21fdbd7e41ddcb24672ec61cecefdb22de244d0216ea6b59853f63f2/);
+  assert.match(retireWorkflow, /sha256sum --check/);
+  assert.match(retireWorkflow, /GITHUB_PATH/);
+  assert.doesNotMatch(retireWorkflow, /cli\.doppler\.com\/install\.sh/);
 });
