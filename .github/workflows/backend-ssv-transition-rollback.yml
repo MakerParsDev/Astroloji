@@ -119,7 +119,7 @@ jobs:
 
       - name: Install backend dependencies
         working-directory: backend
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Optionally delete transition Worker after route removal
         if: inputs.delete_worker == true
